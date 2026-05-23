@@ -402,6 +402,12 @@ class DisplayManager:
         """Re-enable continuous Y auto-scaling to the visible viewport range."""
         self._y_autoscale = True
 
+    def set_fixed_y_range(self, y_min: float, y_max: float) -> None:
+        """Disable Y autoscale and lock to a fixed range."""
+        self._y_autoscale = False
+        self._viewport.y_min = y_min
+        self._viewport.y_max = y_max
+
     def clear_peak_include_region(self) -> None:
         """Clear the click-to-include peak region."""
         self.state.peak_include_region = None

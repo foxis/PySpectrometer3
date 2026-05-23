@@ -355,7 +355,10 @@ class BaseMode(ABC):
         new = self._normalization.cycle(allowed)
         ctx.display.set_button_icon("cycle_norm", ICON_FOR_MODE[new])
         ctx.display.set_status("Nrm", new)
-        ctx.display.reset_graph_y_autoscale()
+        if new == "none":
+            ctx.display.reset_graph_y_autoscale()
+        else:
+            ctx.display.set_fixed_y_range(0.0, 1.05)
         print(f"[NORM] Normalization: {new}")
 
     def _sync_normalization_for_acc(self) -> None:
@@ -366,6 +369,7 @@ class BaseMode(ABC):
             self._normalization.mode = "max"
             self._ctx.display.set_button_icon("cycle_norm", ICON_FOR_MODE["max"])
             self._ctx.display.set_status("Nrm", "max")
+            self._ctx.display.set_fixed_y_range(0.0, 1.05)
 
     def register_callback(self, action_name: str, callback: Callable[[], None]) -> None:
         """Register a callback for a button action."""
