@@ -11,18 +11,20 @@ from .base import ProcessorInterface
 if TYPE_CHECKING:
     from ..core.spectrum import SpectrumData
 
-MODES = ("none", "max", "sum")
-ACC_MODES = ("max", "sum")
+MODES = ("none", "max", "log")
+ACC_MODES = ("max", "log")
 
 ICON_FOR_MODE: dict[str, str] = {
     "none": "norm_none",
     "max": "norm_max",
-    "sum": "norm_sum",
+    "log": "norm_log",
 }
+
+LOG_DYNAMIC_RANGE_DB = 60.0
 
 
 class NormalizationProcessor(ProcessorInterface):
-    """Normalize spectrum intensity by max or sum within the viewport range.
+    """Normalize spectrum intensity by max or log-scale within the viewport.
 
     The normalization factor is computed from the visible (viewport) slice
     of the intensity array, then applied to the *entire* array so panning
@@ -62,29 +64,39 @@ class NormalizationProcessor(ProcessorInterface):
 
     # ------------------------------------------------------------------
 
+    def _viewport_slice(self, intensity: np.ndarray) -> np.ndarray:
+        n = len(intensity)
+        i0 = max(0, int(self._x_start))
+        i1 = min(n, int(self._x_end) + 1)
+        if i1 <= i0:
+            return intensity
+        return intensity[i0:i1]
+
     def process(self, data: "SpectrumData") -> "SpectrumData":
         if self._mode == "none":
             return data
 
         intensity = data.intensity
-        n = len(intensity)
-        i0 = max(0, int(self._x_start))
-        i1 = min(n, int(self._x_end) + 1)
-        if i1 <= i0:
-            visible = intensity
-        else:
-            visible = intensity[i0:i1]
-
-        factor = self._factor(visible)
-        if factor <= 0 or not np.isfinite(factor):
+        visible = self._viewport_slice(intensity)
+        peak = float(np.max(np.abs(visible)))
+        if peak <= 0 or not np.isfinite(peak):
             return data
 
-        normalized = (intensity / factor).astype(np.float32)
+        if self._mode == "log":
+            normalized = self._log_normalize(intensity, peak)
+        else:
+            normalized = (intensity / peak).astype(np.float32)
+
         result = data.with_intensity(normalized)
         result.y_axis_intensity = None
         return result
 
-    def _factor(self, visible: np.ndarray) -> float:
-        if self._mode == "max":
-            return float(np.max(np.abs(visible)))
-        return float(np.sum(np.abs(visible)))
+    @staticmethod
+    def _log_normalize(intensity: np.ndarray, peak: float) -> np.ndarray:
+        """Map intensity to [0, 1] via dB scale with fixed dynamic range."""
+        floor = 10.0 ** (-LOG_DYNAMIC_RANGE_DB / 10.0)
+        ratio = np.clip(intensity / peak, floor, None)
+        db = 10.0 * np.log10(ratio)
+        return np.clip((db + LOG_DYNAMIC_RANGE_DB) / LOG_DYNAMIC_RANGE_DB, 0.0, 1.0).astype(
+            np.float32
+        )

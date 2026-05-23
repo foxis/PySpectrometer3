@@ -35,6 +35,9 @@ from .spectrum import SpectrogramRenderer
 from .viewport import Viewport, x_span_for_wavelength_window
 from .waterfall import WaterfallDisplay
 
+_DEFAULT_Y_MIN = -0.05
+_DEFAULT_Y_MAX = 1.0
+
 def _scale_to_fit(
     img: np.ndarray,
     target_width: int,
@@ -224,7 +227,9 @@ class DisplayManager:
 
         # Zoom/pan viewport
         self._viewport = Viewport()
-        self._y_autoscale = True
+        self._y_autoscale = False
+        self._viewport.y_min = _DEFAULT_Y_MIN
+        self._viewport.y_max = _DEFAULT_Y_MAX
 
         # Zoom sliders (visible when user clicks on left/bottom edge, auto-hide after 1s)
         style = SliderStyle()
@@ -258,7 +263,9 @@ class DisplayManager:
 
         def _on_zoom_vertical(val: float) -> None:
             if val <= self._zoom_vertical.min_val:
-                self._y_autoscale = True
+                self._y_autoscale = False
+                self._viewport.y_min = _DEFAULT_Y_MIN
+                self._viewport.y_max = _DEFAULT_Y_MAX
             else:
                 self._y_autoscale = False
                 if self._zoom_vertical_prev > 0:
@@ -399,8 +406,10 @@ class DisplayManager:
         return self._viewport
 
     def reset_graph_y_autoscale(self) -> None:
-        """Re-enable continuous Y auto-scaling to the visible viewport range."""
-        self._y_autoscale = True
+        """Reset Y range to the default fixed mapping with bottom margin."""
+        self._y_autoscale = False
+        self._viewport.y_min = _DEFAULT_Y_MIN
+        self._viewport.y_max = _DEFAULT_Y_MAX
 
     def set_fixed_y_range(self, y_min: float, y_max: float) -> None:
         """Disable Y autoscale and lock to a fixed range."""
@@ -798,6 +807,11 @@ class DisplayManager:
                 graticule = self.calibration.graticule
             self._graticule.render_lines_on_graph(graph, graticule, self._viewport)
             self._graticule.render_horizontal_lines(graph)
+
+            # X-axis line at intensity=0
+            zero_y = self._viewport.intensity_to_screen_y(0.0, graph_height)
+            if 0 <= zero_y < graph_height:
+                cv2.line(graph, (0, zero_y), (width - 1, zero_y), (180, 180, 180), 1)
 
             self._render_reference_spectrum(graph, data)
             self._spectrogram.filled = self.state.spectrum_bars_visible

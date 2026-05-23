@@ -407,11 +407,18 @@ def _norm_max(img: np.ndarray, x1: int, y1: int, w: int, h: int, c: tuple) -> No
     cv2.arrowedLine(img, (cx, by2), (cx, by1 + 1), c, 1, tipLength=0.4, line_type=cv2.LINE_AA)
 
 
-def _norm_sum(img: np.ndarray, x1: int, y1: int, w: int, h: int, c: tuple) -> None:
-    """Sum normalization: sigma shape (Greek uppercase Sigma)."""
+def _norm_log(img: np.ndarray, x1: int, y1: int, w: int, h: int, c: tuple) -> None:
+    """Log normalization: logarithmic curve shape."""
     bx1, by1, bx2, by2 = _inner(x1, y1, w, h)
-    cx = (bx1 + bx2) // 2
-    _polyline(img, [(bx2, by1), (bx1, by1), (cx, (by1 + by2) // 2), (bx1, by2), (bx2, by2)], c)
+    iw, ih = bx2 - bx1, by2 - by1
+    steps = max(4, iw)
+    pts = []
+    for i in range(steps + 1):
+        t = i / steps
+        x = bx1 + int(t * iw)
+        y = by2 - int(np.log1p(t * 9) / np.log(10) * ih)
+        pts.append((x, y))
+    _polyline(img, pts, c)
 
 
 def _pdf(img: np.ndarray, x1: int, y1: int, w: int, h: int, c: tuple) -> None:
@@ -473,7 +480,7 @@ _REGISTRY: dict[str, Callable] = {
     "flip_h": _flip_h,
     "norm_none": _norm_none,
     "norm_max": _norm_max,
-    "norm_sum": _norm_sum,
+    "norm_log": _norm_log,
 }
 
 

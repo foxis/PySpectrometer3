@@ -214,6 +214,7 @@ class BaseMode(ABC):
             mode = self._normalization.mode
             ctx.display.set_button_icon("cycle_norm", ICON_FOR_MODE[mode])
             ctx.display.set_status("Nrm", mode)
+        ctx.display.reset_graph_y_autoscale()
 
     def _sync_lamp_control_bar(self, ctx: "ModeContext") -> None:
         """Match Lamp button and LED slider to ``self.state.lamp_enabled`` (modes with a Lamp control)."""
@@ -355,10 +356,7 @@ class BaseMode(ABC):
         new = self._normalization.cycle(allowed)
         ctx.display.set_button_icon("cycle_norm", ICON_FOR_MODE[new])
         ctx.display.set_status("Nrm", new)
-        if new == "none":
-            ctx.display.reset_graph_y_autoscale()
-        else:
-            ctx.display.set_fixed_y_range(0.0, 1.05)
+        ctx.display.reset_graph_y_autoscale()
         print(f"[NORM] Normalization: {new}")
 
     def _sync_normalization_for_acc(self) -> None:
@@ -369,7 +367,7 @@ class BaseMode(ABC):
             self._normalization.mode = "max"
             self._ctx.display.set_button_icon("cycle_norm", ICON_FOR_MODE["max"])
             self._ctx.display.set_status("Nrm", "max")
-            self._ctx.display.set_fixed_y_range(0.0, 1.05)
+            self._ctx.display.reset_graph_y_autoscale()
 
     def register_callback(self, action_name: str, callback: Callable[[], None]) -> None:
         """Register a callback for a button action."""
