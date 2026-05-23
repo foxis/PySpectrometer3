@@ -28,7 +28,10 @@ from ..core.spectrum_overlay import (
 from ..csv_viewer.loader import load_csv
 from ..export.csv_exporter import _slugify as export_slugify
 from ..export.csv_exporter import build_absorption_metadata, build_markers_peaks_metadata
-from ..processing.reference_correction import apply_dark_white_correction
+from ..processing.reference_correction import (
+    apply_dark_white_correction,
+    apply_white_correction,
+)
 from .base import BaseMode, ButtonDefinition, ModeType
 
 # Load+ overlay line colours (BGR)
@@ -178,7 +181,7 @@ class MeasurementMode(BaseMode):
             print("[DARK] Dark reference cleared")
             return
 
-        raw = _get_raw(ctx)
+        raw = self._get_raw(ctx)
         if raw is None:
             print("[DARK] No spectrum data available")
             return
@@ -198,7 +201,7 @@ class MeasurementMode(BaseMode):
             print("[WHITE] White reference cleared")
             return
 
-        raw = _get_raw(ctx)
+        raw = self._get_raw(ctx)
         if raw is None:
             print("[WHITE] No spectrum data available")
             return
@@ -484,21 +487,21 @@ class MeasurementMode(BaseMode):
         Returns 0-1 normalized intensity for pipeline consistency.
         """
         result = intensity.astype(np.float64)
+        dark = self.meas_state.dark_spectrum if self.meas_state.subtract_dark else None
+        white = self.meas_state.white_spectrum
 
         if self.state.integration_mode != "none":
-            result = self.accumulate_spectrum(result)
+            result = self.accumulate_spectrum(result, dark=dark)
+
         self._last_measured_pre_correction = result.copy()
 
-        # Apply dark/white reference correction (shared logic)
-        dark = self.meas_state.dark_spectrum if self.meas_state.subtract_dark else None
-        result = apply_dark_white_correction(
-            result,
-            dark,
-            self.meas_state.white_spectrum,
-        )
+        if self.state.integration_mode == "acc":
+            if white is not None:
+                result = apply_white_correction(result, white, dark)
+        else:
+            result = apply_dark_white_correction(result, dark, white)
 
-        # Absorption: A = -log10(T), with T the transmission (result). Scale to 0-1 for display.
-        if self.meas_state.show_absorption and self.meas_state.white_spectrum is not None:
+        if self.meas_state.show_absorption and white is not None:
             transmission = np.maximum(result, 1e-10)
             absorption = -np.log10(transmission)
             max_abs = 4.0
@@ -513,29 +516,15 @@ class MeasurementMode(BaseMode):
         graph_height: int,
     ) -> list[tuple[np.ndarray, tuple[int, int, int]]]:
         """Build list of (intensity 0-1, BGR) for dark, white, measured (unmodified)."""
-        n = len(wavelengths)
-        if n == 0:
-            return []
-        raw = _get_raw(ctx)
-        spectra: list[tuple[np.ndarray, tuple[int, int, int]]] = []
-        if self.meas_state.dark_spectrum is not None:
-            d = np.asarray(self.meas_state.dark_spectrum, dtype=np.float64)[:n]
-            spectra.append((d, (40, 40, 40)))
-        if self.meas_state.white_spectrum is not None:
-            w = np.asarray(self.meas_state.white_spectrum, dtype=np.float64)[:n]
-            spectra.append((w, (200, 120, 0)))
-        if raw is not None:
-            m = np.asarray(raw, dtype=np.float64)[:n]
-            spectra.append((m, (0, 0, 200)))
-        if not spectra:
-            return []
-        global_max = max(float(np.max(s[0])) for s in spectra)
-        global_max = max(global_max, 1.0)
-        out: list[tuple[np.ndarray, tuple[int, int, int]]] = []
-        for arr, color in spectra:
-            norm = np.clip(arr / global_max, 0, 1).astype(np.float32)
-            out.append((norm, color))
-        return out
+        from .overlay_utils import build_raw_overlays
+
+        measured = ctx.last_intensity_accumulated or ctx.last_raw_intensity
+        return build_raw_overlays(
+            measured,
+            self.meas_state.dark_spectrum,
+            self.meas_state.white_spectrum,
+            len(wavelengths),
+        )
 
     def overlay_export_columns(
         self,
@@ -665,10 +654,3 @@ def _pick_csv_file() -> str:
     return path
 
 
-def _get_raw(ctx: ModeContext) -> np.ndarray | None:
-    """Return post-accumulation, pre-dark/white intensity for dark/white capture."""
-    if ctx.last_intensity_accumulated is not None:
-        return ctx.last_intensity_accumulated
-    if ctx.last_raw_intensity is not None:
-        return ctx.last_raw_intensity
-    return None

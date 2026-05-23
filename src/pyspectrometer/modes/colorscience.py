@@ -34,7 +34,11 @@ from ..colorscience.swatches import (
 from ..colorscience.xyz import calculate_XYZ, xyz_to_lab
 from ..core.mode_context import ModeContext
 from ..export.csv_exporter import build_markers_peaks_metadata
-from ..processing.reference_correction import apply_dark_white_correction
+from ..processing.reference_correction import (
+    apply_dark_white_correction,
+    apply_white_correction,
+    subtract_dark,
+)
 from .base import BaseMode, ButtonDefinition, ModeType
 
 
@@ -232,46 +236,71 @@ class ColorScienceMode(BaseMode):
     ) -> np.ndarray:
         """Apply mode-specific correction. When overlay on: only dark subtract + scale to 0-1."""
         result = intensity.astype(np.float64)
-        if self.state.integration_mode != "none":
-            result = self.accumulate_spectrum(result)
-        self._last_measured_pre_correction = result.copy()
-
         dark = self.color_state.dark_spectrum
         white = self.color_state.white_spectrum
-        mtype = self.color_state.measurement_type
+
+        if self.state.integration_mode != "none":
+            result = self.accumulate_spectrum(result, dark=dark)
+        self._last_measured_pre_correction = result.copy()
+
+        is_acc = self.state.integration_mode == "acc"
 
         if self.color_state.show_raw_overlay:
-            if dark is not None:
-                result = result - np.asarray(dark, dtype=np.float64)
-                result = np.maximum(result, 0)
+            if not is_acc and dark is not None:
+                result = subtract_dark(result, dark).astype(np.float64)
             m = float(np.max(result)) if result.size else 1.0
             m = max(m, 1e-10)
             return np.clip((result / m).astype(np.float32), 0, 1)
 
+        mtype = self.color_state.measurement_type
+
         if mtype == ColorMeasurementType.ILLUMINATION:
-            if dark is not None:
-                result = result - np.asarray(dark, dtype=np.float64)
-                result = np.maximum(result, 0)
-            if white is not None:
-                white_arr = np.asarray(white, dtype=np.float64)
-                if dark is not None:
-                    white_arr = white_arr - np.asarray(dark, dtype=np.float64)
-                white_max = float(np.max(np.maximum(white_arr, 0)))
-                if white_max >= 1e-10:
-                    result = result / white_max
-            return result.astype(np.float32)
+            return self._correct_illumination(result, dark, white, is_acc)
 
         if mtype in (ColorMeasurementType.REFLECTANCE, ColorMeasurementType.TRANSMITTANCE):
-            result = apply_dark_white_correction(result, dark, white)
-            if self.color_state.show_absorption and white is not None:
-                r_t = np.maximum(result.astype(np.float64), 1e-10)
-                absorption = -np.log10(r_t)
-                result = np.clip(absorption / 4.0, 0, 1).astype(np.float32)
-            else:
-                result = result.astype(np.float32)
-            return result
+            return self._correct_reflectance(result, dark, white, is_acc)
 
         return np.clip(result.astype(np.float32), 0, 1)
+
+    def _correct_illumination(
+        self,
+        result: np.ndarray,
+        dark: np.ndarray | None,
+        white: np.ndarray | None,
+        is_acc: bool,
+    ) -> np.ndarray:
+        """Illumination: dark subtract + scale by max(white - dark) (scalar)."""
+        if not is_acc and dark is not None:
+            result = subtract_dark(result, dark).astype(np.float64)
+        if white is not None:
+            white_arr = np.asarray(white, dtype=np.float64)
+            if dark is not None:
+                white_arr = np.maximum(white_arr - np.asarray(dark, dtype=np.float64), 0)
+            white_max = float(np.max(np.maximum(white_arr, 0)))
+            if white_max >= 1e-10:
+                result = result / white_max
+        return result.astype(np.float32)
+
+    def _correct_reflectance(
+        self,
+        result: np.ndarray,
+        dark: np.ndarray | None,
+        white: np.ndarray | None,
+        is_acc: bool,
+    ) -> np.ndarray:
+        """Reflectance/transmittance: (S-D)/(W-D), optional absorption."""
+        if is_acc:
+            if white is not None:
+                result = apply_white_correction(result, white, dark)
+        else:
+            result = apply_dark_white_correction(result, dark, white)
+
+        if self.color_state.show_absorption and white is not None:
+            r_t = np.maximum(result.astype(np.float64), 1e-10)
+            absorption = -np.log10(r_t)
+            return np.clip(absorption / 4.0, 0, 1).astype(np.float32)
+
+        return result.astype(np.float32)
 
     def get_overlay(self, wavelengths: np.ndarray, graph_height: int):
         return None
@@ -303,12 +332,15 @@ class ColorScienceMode(BaseMode):
         ctx.display.state.graph_click_behavior = "default"
 
         if self.color_state.show_raw_overlay:
+            from .overlay_utils import build_raw_overlays
+
+            measured = ctx.last_intensity_accumulated or ctx.last_raw_intensity
             ctx.display.set_raw_overlays(
-                _build_raw_overlays(
-                    ctx,
+                build_raw_overlays(
+                    measured,
                     self.color_state.dark_spectrum,
                     self.color_state.white_spectrum,
-                    processed.wavelengths,
+                    len(processed.wavelengths),
                 )
             )
         else:
@@ -446,7 +478,7 @@ class ColorScienceMode(BaseMode):
             ctx.display.set_button_active("set_dark", False)
             print("[COLOR] Dark reference cleared")
             return
-        raw = _get_raw(ctx)
+        raw = self._get_raw(ctx)
         if raw is None:
             return
         self.color_state.dark_acq = self.acq_label(ctx.display.state.hold_peaks)
@@ -472,7 +504,7 @@ class ColorScienceMode(BaseMode):
             print("[COLOR] White level cleared")
             return
 
-        raw = _get_raw(ctx)
+        raw = self._get_raw(ctx)
         if raw is None:
             return
         self.color_state.white_acq = self.acq_label(ctx.display.state.hold_peaks)
@@ -513,7 +545,7 @@ class ColorScienceMode(BaseMode):
             ctx.display.set_button_disabled("show_absorption", True)
             print("[COLOR] White reference cleared")
             return
-        raw = _get_raw(ctx)
+        raw = self._get_raw(ctx)
         if raw is None:
             return
         self.color_state.white_acq = self.acq_label(ctx.display.state.hold_peaks)
@@ -862,40 +894,6 @@ def _white_point_xyz_reflective(
     return tuple(float(v) for v in calculate_XYZ(ones, wavelengths, key, white, wavelengths))
 
 
-def _get_raw(ctx: ModeContext) -> np.ndarray | None:
-    if ctx.last_raw_intensity is not None:
-        return ctx.last_raw_intensity
-    if ctx.last_data is not None:
-        return ctx.last_data.intensity
-    return None
-
-
-def _build_raw_overlays(
-    ctx: ModeContext,
-    dark: np.ndarray | None,
-    white: np.ndarray | None,
-    wavelengths: np.ndarray,
-) -> list[tuple[np.ndarray, tuple[int, int, int]]]:
-    """Build (intensity 0-1, BGR) list for dark, white, measured (raw) for overlay."""
-    n = len(wavelengths)
-    if n == 0:
-        return []
-    raw = _get_raw(ctx)
-    spectra: list[tuple[np.ndarray, tuple[int, int, int]]] = []
-    if dark is not None:
-        d = np.asarray(dark, dtype=np.float64)[:n]
-        spectra.append((d, (40, 40, 40)))
-    if white is not None:
-        w = np.asarray(white, dtype=np.float64)[:n]
-        spectra.append((w, (200, 120, 0)))
-    if raw is not None:
-        m = np.asarray(raw, dtype=np.float64)[:n]
-        spectra.append((m, (0, 0, 200)))
-    if not spectra:
-        return []
-    global_max = max(float(np.max(s[0])) for s in spectra)
-    global_max = max(global_max, 1.0)
-    return [(np.clip(arr / global_max, 0, 1).astype(np.float32), color) for arr, color in spectra]
 
 
 def _power_ratio(

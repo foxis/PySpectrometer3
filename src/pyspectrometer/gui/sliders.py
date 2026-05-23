@@ -53,6 +53,7 @@ class VerticalSlider:
         style: SliderStyle | None = None,
         log_scale: bool = False,
         mode: SliderMode = SliderMode.RELATIVE,
+        ticks: list[tuple[float, tuple[int, int, int]]] | None = None,
     ):
         """Initialize vertical slider.
 
@@ -67,6 +68,7 @@ class VerticalSlider:
             style: Visual style
             log_scale: Use logarithmic scale
             mode: ABSOLUTE = position maps to value; RELATIVE = first click ref, drag delta
+            ticks: Optional list of (value, BGR_color) tick marks drawn on the track
         """
         self.x = x
         self.y = y
@@ -78,6 +80,7 @@ class VerticalSlider:
         self.style = style or DEFAULT_SLIDER_STYLE
         self.log_scale = log_scale
         self.mode = mode
+        self.ticks = ticks or []
 
         self.visible = False
         self.dragging = False
@@ -169,6 +172,17 @@ class VerticalSlider:
             style.border_color,
             style.border_width,
         )
+
+        # Tick marks
+        for tick_val, tick_color in self.ticks:
+            if self.min_val <= tick_val <= self.max_val:
+                ty = self._value_to_position(tick_val)
+                cv2.line(
+                    image,
+                    (track_x - 3, ty + style.thumb_height // 2),
+                    (track_x + style.track_width + 3, ty + style.thumb_height // 2),
+                    tick_color, 1,
+                )
 
         # Fill bar (from bottom to current value)
         thumb_y = self._value_to_position(self._value)
@@ -328,19 +342,29 @@ class SliderPanel:
             mode=SliderMode.RELATIVE,
         )
 
+        _CYAN = (255, 255, 0)
+        _YELLOW = (0, 255, 255)
+        _RED = (0, 0, 255)
         # Exposure range: 100us to 30 seconds (30,000,000 us)
-        # Continuous mode limited to 1s by auto-exposure algorithm
         self.exposure_slider = VerticalSlider(
             x=x + self.gain_slider.width + 5,
             y=y + 15,
             height=slider_height,
             min_val=100,
-            max_val=30_000_000,  # 30 seconds max for frozen/long exposure
+            max_val=30_000_000,
             value=10000,
             label="E",
             style=self.style,
             log_scale=True,
             mode=SliderMode.RELATIVE,
+            ticks=[
+                (1_000, _CYAN),        # 1 ms
+                (10_000, _CYAN),       # 10 ms
+                (33_333, _CYAN),       # 30 fps
+                (100_000, _YELLOW),    # 100 ms — sluggish
+                (500_000, _RED),       # 500 ms — slow
+                (1_000_000, _RED),     # 1 s — UI may stall on Windows
+            ],
         )
 
         # LED intensity: 0–100% software PWM duty cycle (Measurement, Color Science)
@@ -370,13 +394,23 @@ class SliderPanel:
             + 10
         )
 
+    def _reflow_positions(self) -> None:
+        """Pack visible sliders left-to-right from panel x, hiding gaps."""
+        current_x = self.x
+        for slider in self._sliders:
+            if slider.visible:
+                slider.x = current_x
+                current_x += slider.width + 5
+
     def render(self, image: np.ndarray) -> None:
         """Render all visible sliders."""
+        self._reflow_positions()
         for slider in self._sliders:
             slider.render(image)
 
     def handle_mouse_move(self, px: int, py: int) -> bool:
         """Handle mouse move. Returns True if any slider changed."""
+        self._reflow_positions()
         changed = False
         for slider in self._sliders:
             if slider.handle_mouse_move(px, py):
@@ -385,6 +419,7 @@ class SliderPanel:
 
     def handle_mouse_down(self, px: int, py: int) -> bool:
         """Handle mouse down. Returns True if handled."""
+        self._reflow_positions()
         for slider in self._sliders:
             if slider.handle_mouse_down(px, py):
                 return True

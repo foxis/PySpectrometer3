@@ -181,11 +181,7 @@ class RamanMode(BaseMode):
             print("[RAMAN] Dark reference cleared")
             return
 
-        raw = (
-            ctx.last_raw_intensity
-            if ctx.last_raw_intensity is not None
-            else (ctx.last_data.intensity if ctx.last_data is not None else None)
-        )
+        raw = self._get_raw(ctx)
         if raw is None:
             print("[RAMAN] No spectrum data available")
             return
@@ -213,17 +209,16 @@ class RamanMode(BaseMode):
     ) -> np.ndarray:
         """Apply dark subtraction and averaging."""
         result = intensity.astype(np.float64)
+        dark = self.raman_state.dark_spectrum
 
         if self.state.integration_mode != "none":
-            result = self.accumulate_spectrum(result)
+            result = self.accumulate_spectrum(result, dark=dark)
         self._last_measured_pre_correction = result.copy()
 
-        result = apply_dark_white_correction(
-            result,
-            self.raman_state.dark_spectrum,
-            None,
-        )
-        return result
+        if self.state.integration_mode == "acc":
+            return np.clip(result, 0, 1).astype(np.float32)
+
+        return apply_dark_white_correction(result, dark, None)
 
     def transform_spectrum_data(self, data: "SpectrumData") -> "SpectrumData":
         """Convert wavelength axis to Raman shift (cm⁻¹)."""

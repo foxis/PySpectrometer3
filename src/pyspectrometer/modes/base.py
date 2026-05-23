@@ -33,10 +33,6 @@ class ModeState:
     accumulated_frames: int = 0
     accumulated_intensity: np.ndarray | None = None
 
-    # References
-    black_reference: np.ndarray | None = None
-    white_reference: np.ndarray | None = None
-
     # Auto controls
     auto_gain_enabled: bool = False
     auto_gain_target_min: int = 200
@@ -395,70 +391,55 @@ class BaseMode(ABC):
         self.state.accumulated_intensity = None
         return True
 
-    def accumulate_spectrum(self, intensity: np.ndarray) -> np.ndarray:
-        """Accumulate spectrum intensity. Avg: sum/N. Acc: sum normalized by max for display.
+    def accumulate_spectrum(
+        self,
+        intensity: np.ndarray,
+        dark: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """Accumulate spectrum intensity.
 
-        Args:
-            intensity: Current spectrum intensity (1D array)
+        Avg: running mean (``sum / N``).
+        Acc: running sum normalized by max — amplifies weak signals.
 
-        Returns:
-            Processed intensity (0-1 for pipeline)
+        For Acc mode, *dark* is subtracted per-frame **before** adding to the
+        sum so the nonlinear ``sum / max`` normalization operates on
+        dark-corrected data.  For Avg the subtraction is mathematically
+        equivalent before or after, so dark is left to the caller.
         """
         if self.state.integration_mode == "none":
             return intensity
 
+        frame = intensity.astype(np.float64)
+        if self.state.integration_mode == "acc" and dark is not None:
+            frame = np.maximum(frame - np.asarray(dark, dtype=np.float64), 0)
+
         if self.state.accumulated_intensity is None:
-            self.state.accumulated_intensity = intensity.astype(np.float64)
+            self.state.accumulated_intensity = frame
             self.state.accumulated_frames = 1
         else:
-            self.state.accumulated_intensity = self.state.accumulated_intensity.astype(
-                np.float64
-            ) + np.asarray(intensity, dtype=np.float64)
+            self.state.accumulated_intensity = self.state.accumulated_intensity + frame
             self.state.accumulated_frames += 1
 
         acc = self.state.accumulated_intensity
         if self.state.integration_mode == "avg":
             return (acc / self.state.accumulated_frames).astype(np.float32)
-        # Acc: normalize by max for 0-1 display
         m = float(np.max(acc))
         if m < 1e-9:
             return acc.astype(np.float32)
         return (acc / m).astype(np.float32)
 
-    def set_black_reference(self, intensity: np.ndarray) -> None:
-        """Set black/dark reference spectrum."""
-        self.state.black_reference = intensity.copy()
-        print(f"[{self.name}] Black reference set")
+    def _get_raw(self, ctx: "ModeContext") -> np.ndarray | None:
+        """Spectrum value suitable for dark/white reference capture.
 
-    def set_white_reference(self, intensity: np.ndarray) -> None:
-        """Set white reference spectrum."""
-        self.state.white_reference = intensity.copy()
-        print(f"[{self.name}] White reference set")
-
-    def clear_references(self) -> None:
-        """Clear all references."""
-        self.state.black_reference = None
-        self.state.white_reference = None
-        print(f"[{self.name}] References cleared")
-
-    def apply_references(self, intensity: np.ndarray) -> np.ndarray:
-        """Apply black/white reference correction.
-
-        Returns 0-1 normalized intensity for pipeline consistency.
-
-        Args:
-            intensity: Raw intensity (0-1)
-
-        Returns:
-            Corrected intensity in 0-1 range
+        Acc normalization (``sum / max``) is unsuitable for references, so
+        this returns the single-frame value when Acc is active.
+        Avg / None returns the accumulated (averaged) value for better S/N.
         """
-        from ..processing.reference_correction import apply_dark_white_correction
-
-        return apply_dark_white_correction(
-            intensity,
-            self.state.black_reference,
-            self.state.white_reference,
-        )
+        if self.state.integration_mode == "acc":
+            return ctx.last_raw_intensity
+        if ctx.last_intensity_accumulated is not None:
+            return ctx.last_intensity_accumulated
+        return ctx.last_raw_intensity
 
     def calculate_auto_gain_adjustment(
         self,

@@ -2,6 +2,7 @@
 
 import math
 import platform
+import queue
 import time
 
 import cv2
@@ -17,9 +18,12 @@ _EXP_LOG2_MIN = -13
 _EXP_LOG2_MAX = -1
 _EXP_LOG2_DEFAULT = -5  # ~31 ms — reasonable starting point
 
-# MSMF drops frames after exposure changes; retry before giving up.
+# Backends drop frames after exposure changes; retry before giving up.
 _READ_RETRIES = 5
-_READ_RETRY_DELAY = 0.05  # seconds
+_READ_RETRY_DELAY = 0.05  # seconds — overridden for long exposures
+
+# Frames with mean pixel value below this are considered black (sensor noise floor).
+_BLACK_FRAME_THRESHOLD = 1.0
 
 _BACKEND_NAMES: dict[int, str] = {
     cv2.CAP_ANY: "ANY",
@@ -101,6 +105,9 @@ class Capture(CameraInterface):
         self._manual_exposure_active = False
         self._gain_supported = False
         self._frame_count = 0
+        # Deferred cap property changes applied in capture() (same thread as read)
+        # to avoid MSMF deadlock on Windows when set() and read() run concurrently.
+        self._deferred: queue.SimpleQueue[tuple[int, float]] = queue.SimpleQueue()
 
     # ── Properties ──────────────────────────────────────────────────
 
@@ -121,7 +128,7 @@ class Capture(CameraInterface):
         lo, hi = self._config.gain_min, self._config.gain_max
         self._gain = max(lo, min(hi, value))
         if self._cap is not None and self._gain_supported:
-            self._cap.set(cv2.CAP_PROP_GAIN, self._gain)
+            self._defer_set(cv2.CAP_PROP_GAIN, self._gain)
 
     @property
     def exposure(self) -> int:
@@ -132,8 +139,7 @@ class Capture(CameraInterface):
         self._exposure = max(100, value)
         if self._cap is None or self._is_stream:
             return
-        self._activate_manual_exposure()
-        self._cap.set(cv2.CAP_PROP_EXPOSURE, _us_to_log2(self._exposure))
+        self._defer_set(cv2.CAP_PROP_EXPOSURE, _us_to_log2(self._exposure))
 
     @property
     def is_running(self) -> bool:
@@ -165,6 +171,8 @@ class Capture(CameraInterface):
         self._detect_dimensions()
         self._log_camera_info()
         self._probe_gain()
+        if _IS_WINDOWS and not self._is_stream:
+            self._open_driver_settings()
         self._running = True
 
     def stop(self) -> None:
@@ -194,23 +202,24 @@ class Capture(CameraInterface):
             raise RuntimeError(f"Failed to open camera source: {self._source}")
 
     def _open_windows_local(self) -> None:
-        """MSMF first (raw buffer, monotonic exposure), DSHOW fallback."""
-        self._cap = cv2.VideoCapture(self._source, cv2.CAP_MSMF)
-        if self._cap.isOpened():
-            self._backend = cv2.CAP_MSMF
-            return
-
-        print("  MSMF failed, trying DSHOW...")
+        """DSHOW first (settings dialog, exposure control), MSMF fallback."""
         self._cap = cv2.VideoCapture(self._source, cv2.CAP_DSHOW)
         if self._cap.isOpened():
             self._backend = cv2.CAP_DSHOW
+            return
+
+        print("  DSHOW failed, trying MSMF...")
+        self._cap = cv2.VideoCapture(self._source, cv2.CAP_MSMF)
+        if self._cap.isOpened():
+            self._backend = cv2.CAP_MSMF
 
     def _configure_format(self) -> None:
         """Set resolution and negotiate best uncompressed pixel format."""
         assert self._cap is not None
+        self._cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, self._width)
         self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self._height)
-        self._cap.set(cv2.CAP_PROP_FPS, max(self._fps, 30))
+        self._cap.set(cv2.CAP_PROP_FPS, max(self._fps, 2))
 
         for fourcc in ['GREY', 'Y800', 'Y16 ', 'YUY2', 'YUYV', 'NV12']:
             self._cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*fourcc))
@@ -276,6 +285,39 @@ class Capture(CameraInterface):
             self._cap.set(cv2.CAP_PROP_GAIN, gain)
         print(f"  Gain control: {'OK' if self._gain_supported else 'NO'}")
 
+    # ── Deferred cap property changes ────────────────────────────────
+
+    def _defer_set(self, prop: int, value: float) -> None:
+        """Queue a VideoCapture property change for thread-safe application in capture()."""
+        self._deferred.put((prop, value))
+
+    def _apply_deferred(self) -> None:
+        """Apply all queued property changes (called from capture thread)."""
+        while True:
+            try:
+                prop, value = self._deferred.get_nowait()
+            except queue.Empty:
+                break
+            if prop == cv2.CAP_PROP_EXPOSURE:
+                self._activate_manual_exposure()
+            self._cap.set(prop, value)
+            if _IS_WINDOWS:
+                readback = self._cap.get(prop)
+                name = "EXPOSURE" if prop == cv2.CAP_PROP_EXPOSURE else "GAIN"
+                print(f"[CAP] {name} set={value} readback={readback}")
+
+    # ── Windows driver dialog ──────────────────────────────────────
+
+    def _open_driver_settings(self) -> None:
+        """Open native camera driver settings dialog (Windows only, blocking until closed)."""
+        assert self._cap is not None
+        print("[CAP] Opening Windows camera driver settings dialog...")
+        self._cap.set(cv2.CAP_PROP_SETTINGS, 0)
+        # Re-read actual exposure/gain after user closes the dialog
+        exp = self._cap.get(cv2.CAP_PROP_EXPOSURE)
+        gain = self._cap.get(cv2.CAP_PROP_GAIN)
+        print(f"[CAP] Driver dialog closed. Exposure={exp}, Gain={gain}")
+
     # ── Exposure helpers ────────────────────────────────────────────
 
     def _activate_manual_exposure(self) -> None:
@@ -290,17 +332,6 @@ class Capture(CameraInterface):
             if self._cap.get(cv2.CAP_PROP_AUTO_EXPOSURE) != initial:
                 break
         self._manual_exposure_active = True
-
-    # ── Read helpers ──────────────────────────────────────────────────
-
-    def _retry_read(self) -> np.ndarray | None:
-        """Retry after a failed read (MSMF drops frames on exposure change)."""
-        for attempt in range(_READ_RETRIES):
-            time.sleep(_READ_RETRY_DELAY)
-            ret, frame = self._cap.read()
-            if ret and frame is not None and frame.size > 0:
-                return frame
-        return None
 
     # ── Frame conversion ────────────────────────────────────────────
 
@@ -344,10 +375,8 @@ class Capture(CameraInterface):
         if not self._running or self._cap is None:
             raise RuntimeError("Camera is not running. Call start() first.")
 
-        ret, frame = self._cap.read()
-        if not ret or frame is None or frame.size == 0:
-            frame = self._retry_read()
-
+        self._apply_deferred()
+        frame = self._read_valid_frame()
         if frame is None:
             raise RuntimeError("Failed to capture frame")
 
@@ -367,3 +396,16 @@ class Capture(CameraInterface):
         if self._flip_horizontal:
             out = mirror_horizontal(out)
         return out
+
+    def _read_valid_frame(self) -> np.ndarray | None:
+        """Read a frame, skipping black frames from long-exposure buffer gaps."""
+        delay = max(_READ_RETRY_DELAY, self._exposure / 1_000_000.0 * 1.5)
+        for _ in range(_READ_RETRIES):
+            ret, frame = self._cap.read()
+            if not ret or frame is None or frame.size == 0:
+                time.sleep(delay)
+                continue
+            if float(np.mean(frame)) >= _BLACK_FRAME_THRESHOLD:
+                return frame
+            time.sleep(delay)
+        return None
