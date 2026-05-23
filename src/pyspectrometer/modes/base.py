@@ -13,6 +13,8 @@ if TYPE_CHECKING:
     from ..core.mode_context import ModeContext
     from ..core.spectrum import SpectrumData
 
+from ..processing.normalization import ACC_MODES, ICON_FOR_MODE, MODES, NormalizationProcessor
+
 
 class ModeType(Enum):
     """Available operating modes."""
@@ -69,6 +71,16 @@ class BaseMode(ABC):
         self.state = ModeState()
         self._callbacks: dict[str, Callable[[], None]] = {}
         self._ctx: ModeContext | None = None
+        self._normalization: NormalizationProcessor | None = None
+
+    def set_normalization(self, proc: NormalizationProcessor) -> None:
+        """Attach the pipeline normalization processor (called by spectrometer before setup)."""
+        self._normalization = proc
+
+    @staticmethod
+    def normalization_button(row: int = 1) -> ButtonDefinition:
+        """Standard normalization cycling button for inclusion in mode button lists."""
+        return ButtonDefinition("Nrm", "cycle_norm", shortcut="n", row=row, icon_type="norm_none")
 
     @property
     @abstractmethod
@@ -185,6 +197,7 @@ class BaseMode(ABC):
         self.register_callback("auto_gain", lambda: self._on_toggle_auto_gain())
         self.register_callback("auto_exposure", lambda: self._on_toggle_auto_exposure())
         self.register_callback("toggle_sensitivity", lambda: self._on_toggle_sensitivity())
+        self.register_callback("cycle_norm", lambda: self._on_cycle_normalization())
         self.register_callback("lamp_toggle", self._on_toggle_lamp_common)
         ctx.display.register_slider_callbacks(
             gain_cb=lambda v: setattr(ctx.camera, "gain", v),
@@ -197,6 +210,10 @@ class BaseMode(ABC):
         ctx.display.set_button_active("show_zoom_x_slider", ctx.display.is_zoom_x_slider_visible())
         ctx.display.set_button_active("show_zoom_y_slider", ctx.display.is_zoom_y_slider_visible())
         ctx.display.set_button_active("toggle_sensitivity", ctx.sensitivity_correction_enabled)
+        if self._normalization is not None:
+            mode = self._normalization.mode
+            ctx.display.set_button_icon("cycle_norm", ICON_FOR_MODE[mode])
+            ctx.display.set_status("Nrm", mode)
 
     def _sync_lamp_control_bar(self, ctx: "ModeContext") -> None:
         """Match Lamp button and LED slider to ``self.state.lamp_enabled`` (modes with a Lamp control)."""
@@ -329,6 +346,27 @@ class BaseMode(ABC):
         ctx.display.reset_graph_y_autoscale()
         print(f"[SENSITIVITY] Correction: {'ON' if ctx.sensitivity_correction_enabled else 'OFF'}")
 
+    def _on_cycle_normalization(self) -> None:
+        """Cycle the pipeline normalization mode and update the button icon."""
+        ctx = self._ctx
+        if ctx is None or self._normalization is None:
+            return
+        allowed = ACC_MODES if self.state.integration_mode == "acc" else MODES
+        new = self._normalization.cycle(allowed)
+        ctx.display.set_button_icon("cycle_norm", ICON_FOR_MODE[new])
+        ctx.display.set_status("Nrm", new)
+        ctx.display.reset_graph_y_autoscale()
+        print(f"[NORM] Normalization: {new}")
+
+    def _sync_normalization_for_acc(self) -> None:
+        """If acc mode just started and normalization is 'none', auto-switch to 'max'."""
+        if self._normalization is None or self._ctx is None:
+            return
+        if self.state.integration_mode == "acc" and self._normalization.mode == "none":
+            self._normalization.mode = "max"
+            self._ctx.display.set_button_icon("cycle_norm", ICON_FOR_MODE["max"])
+            self._ctx.display.set_status("Nrm", "max")
+
     def register_callback(self, action_name: str, callback: Callable[[], None]) -> None:
         """Register a callback for a button action."""
         self._callbacks[action_name] = callback
@@ -399,12 +437,11 @@ class BaseMode(ABC):
         """Accumulate spectrum intensity.
 
         Avg: running mean (``sum / N``).
-        Acc: running sum normalized by max — amplifies weak signals.
+        Acc: raw running sum — display and references handle normalization.
 
         For Acc mode, *dark* is subtracted per-frame **before** adding to the
-        sum so the nonlinear ``sum / max`` normalization operates on
-        dark-corrected data.  For Avg the subtraction is mathematically
-        equivalent before or after, so dark is left to the caller.
+        sum.  For Avg the subtraction is mathematically equivalent before or
+        after, so dark is left to the caller.
         """
         if self.state.integration_mode == "none":
             return intensity
@@ -423,20 +460,14 @@ class BaseMode(ABC):
         acc = self.state.accumulated_intensity
         if self.state.integration_mode == "avg":
             return (acc / self.state.accumulated_frames).astype(np.float32)
-        m = float(np.max(acc))
-        if m < 1e-9:
-            return acc.astype(np.float32)
-        return (acc / m).astype(np.float32)
+        return acc.astype(np.float32)
 
     def _get_raw(self, ctx: "ModeContext") -> np.ndarray | None:
         """Spectrum value suitable for dark/white reference capture.
 
-        Acc normalization (``sum / max``) is unsuitable for references, so
-        this returns the single-frame value when Acc is active.
-        Avg / None returns the accumulated (averaged) value for better S/N.
+        Returns the post-accumulation, pre-correction value.  For Acc mode
+        this is the raw sum (same scale as the live signal).
         """
-        if self.state.integration_mode == "acc":
-            return ctx.last_raw_intensity
         if ctx.last_intensity_accumulated is not None:
             return ctx.last_intensity_accumulated
         return ctx.last_raw_intensity

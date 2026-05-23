@@ -87,6 +87,7 @@ class Spectrometer:
         _c = build_spectrometer_components(self.config)
         self._extractor = _c.extractor
         self._pipeline = _c.pipeline
+        self._normalization = _c.normalization
         self._savgol_filter = _c.savgol
         self._peak_detector = _c.peak
         self._auto_gain = _c.auto_gain
@@ -123,6 +124,7 @@ class Spectrometer:
             self.config, self._calibration, mode=mode, mode_instance=self._mode_instance
         )
         self._ctx = self._build_context()
+        self._mode_instance.set_normalization(self._normalization)
         self._mode_instance.setup(self._ctx)
 
     def _build_context(self) -> ModeContext:
@@ -246,6 +248,8 @@ class Spectrometer:
             exposure_us=int(exposure_us) if exposure_us is not None else None,
             y_axis_intensity=y_axis,
         )
+        vp = self._display.viewport
+        self._normalization.set_viewport_range(vp.x_start, vp.x_end)
         return self._pipeline.run(data)
 
     def _expand_peaks_with_regions(self, processed: SpectrumData) -> SpectrumData:

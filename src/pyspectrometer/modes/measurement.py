@@ -170,6 +170,8 @@ class MeasurementMode(BaseMode):
         enabled = self.toggle_accumulation()
         ctx.display.set_button_active("toggle_accumulation", enabled)
         ctx.display.set_button_active("toggle_averaging", False)
+        if enabled:
+            self._sync_normalization_for_acc()
 
     def _on_set_dark(self, ctx: ModeContext) -> None:
         """Toggle dark reference: set if unset, clear if already set."""
@@ -433,6 +435,7 @@ class MeasurementMode(BaseMode):
                 "Max", "capture_peak", is_toggle=True, shortcut="h", row=1, icon_type="peak_hold"
             ),
             ButtonDefinition("Acc", "toggle_accumulation", is_toggle=True, row=1, icon_type="acc"),
+            self.normalization_button(),
             ButtonDefinition("__gap__", "__gap__2", row=1),
             ButtonDefinition("Drk", "set_dark", is_toggle=True, row=1, icon_type="dark"),
             ButtonDefinition("Wht", "set_white", is_toggle=True, row=1, icon_type="white"),

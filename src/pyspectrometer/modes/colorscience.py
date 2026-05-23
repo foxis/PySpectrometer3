@@ -145,6 +145,7 @@ class ColorScienceMode(BaseMode):
                 "Max", "capture_peak", is_toggle=True, shortcut="h", row=2, icon_type="peak_hold"
             ),
             ButtonDefinition("Acc", "toggle_accumulation", is_toggle=True, row=2, icon_type="acc"),
+            self.normalization_button(row=2),
             ButtonDefinition("Peaks", "show_peaks", is_toggle=True, row=2, icon_type="peaks"),
             ButtonDefinition("__gap__", "__gap__5", row=2),
             ButtonDefinition("Bars", "show_spectrum_bars", is_toggle=True, row=2, icon_type="bars"),
@@ -720,6 +721,8 @@ class ColorScienceMode(BaseMode):
         enabled = self.toggle_accumulation()
         ctx.display.set_button_active("toggle_accumulation", enabled)
         ctx.display.set_button_active("toggle_averaging", False)
+        if enabled:
+            self._sync_normalization_for_acc()
 
     # ------------------------------------------------------------------
     # Swatch click handling (registered as graph-click callback)

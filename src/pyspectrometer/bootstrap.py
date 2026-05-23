@@ -13,6 +13,7 @@ from .processing.auto_controls import AutoExposureController, AutoGainController
 from .processing.extractor_params import ExtractorBuildParams, build_spectrum_extractor
 from .processing.extraction import SpectrumExtractor
 from .processing.filters import SavitzkyGolayFilter
+from .processing.normalization import NormalizationProcessor
 from .processing.peak_detection import PeakDetector
 from .processing.pipeline import ProcessingPipeline
 
@@ -28,6 +29,7 @@ class SpectrometerComponents:
 
     extractor: SpectrumExtractor
     pipeline: ProcessingPipeline
+    normalization: NormalizationProcessor
     savgol: SavitzkyGolayFilter
     peak: PeakDetector
     auto_gain: AutoGainController
@@ -39,13 +41,14 @@ class SpectrometerComponents:
 def build_spectrometer_components(config: Config) -> SpectrometerComponents:
     """Build extractor, pipeline, auto controllers, exporter, and reference file loader."""
     extractor = build_spectrum_extractor(ExtractorBuildParams.from_config(config))
-    pipeline, savgol, peak = build_processing_stack(config)
+    pipeline, normalization, savgol, peak = build_processing_stack(config)
     auto_gain, auto_exposure = build_auto_controllers(config)
     exporter = CSVExporter(output_dir=normalized_export_output_dir(config))
     reference_file_loader = build_reference_file_loader(config)
     return SpectrometerComponents(
         extractor=extractor,
         pipeline=pipeline,
+        normalization=normalization,
         savgol=savgol,
         peak=peak,
         auto_gain=auto_gain,
@@ -74,8 +77,9 @@ def build_auto_controllers(
 
 def build_processing_stack(
     config: Config,
-) -> tuple[ProcessingPipeline, SavitzkyGolayFilter, PeakDetector]:
-    """Savitzky–Golay + peak pipeline from ``config.processing``."""
+) -> tuple[ProcessingPipeline, NormalizationProcessor, SavitzkyGolayFilter, PeakDetector]:
+    """Normalization + Savitzky–Golay + peak pipeline from ``config.processing``."""
+    normalization = NormalizationProcessor()
     savgol = SavitzkyGolayFilter(
         window_size=config.processing.savgol_window,
         poly_order=config.processing.savgol_poly,
@@ -94,8 +98,8 @@ def build_processing_stack(
         max_count_min=config.processing.peak_max_count_min,
         max_count_max=config.processing.peak_max_count_max,
     )
-    pipeline = ProcessingPipeline([savgol, peak])
-    return pipeline, savgol, peak
+    pipeline = ProcessingPipeline([normalization, savgol, peak])
+    return pipeline, normalization, savgol, peak
 
 
 def normalized_export_output_dir(config: Config) -> Path:

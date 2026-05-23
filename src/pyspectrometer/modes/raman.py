@@ -77,6 +77,7 @@ class RamanMode(BaseMode):
                 "Max", "capture_peak", is_toggle=True, shortcut="h", row=1, icon_type="peak_hold"
             ),
             ButtonDefinition("Acc", "toggle_accumulation", is_toggle=True, row=1, icon_type="acc"),
+            self.normalization_button(),
             ButtonDefinition("__gap__", "__gap__2", row=1),
             ButtonDefinition("Dark", "set_dark", is_toggle=True, row=1, icon_type="dark"),
             ButtonDefinition("Ref", "set_reference", row=1, icon_type="reference"),
@@ -201,6 +202,8 @@ class RamanMode(BaseMode):
         enabled = self.toggle_accumulation()
         ctx.display.set_button_active("toggle_accumulation", enabled)
         ctx.display.set_button_active("toggle_averaging", False)
+        if enabled:
+            self._sync_normalization_for_acc()
 
     def process_spectrum(
         self,

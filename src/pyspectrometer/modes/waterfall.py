@@ -185,6 +185,7 @@ class WaterfallMode(MeasurementMode):
             ButtonDefinition("Avg", "toggle_averaging", is_toggle=True, row=1, icon_type="avg"),
             ButtonDefinition("Max", "capture_peak", is_toggle=True, shortcut="h", row=1, icon_type="peak_hold"),
             ButtonDefinition("Acc", "toggle_accumulation", is_toggle=True, row=1, icon_type="acc"),
+            self.normalization_button(),
             ButtonDefinition("__gap__", "__gap__2", row=1),
             ButtonDefinition("Dark", "set_dark", is_toggle=True, row=1, icon_type="dark"),
             ButtonDefinition("White", "set_white", is_toggle=True, row=1, icon_type="white"),

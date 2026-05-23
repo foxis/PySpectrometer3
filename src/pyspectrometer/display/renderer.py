@@ -224,6 +224,7 @@ class DisplayManager:
 
         # Zoom/pan viewport
         self._viewport = Viewport()
+        self._y_autoscale = True
 
         # Zoom sliders (visible when user clicks on left/bottom edge, auto-hide after 1s)
         style = SliderStyle()
@@ -257,10 +258,11 @@ class DisplayManager:
 
         def _on_zoom_vertical(val: float) -> None:
             if val <= self._zoom_vertical.min_val:
-                self._viewport.y_min = 0.0
-                self._viewport.y_max = 1.0
-            elif self._zoom_vertical_prev > 0:
-                self._viewport.zoom_y(val / self._zoom_vertical_prev)
+                self._y_autoscale = True
+            else:
+                self._y_autoscale = False
+                if self._zoom_vertical_prev > 0:
+                    self._viewport.zoom_y(val / self._zoom_vertical_prev)
             self._zoom_vertical_prev = val
 
         def _on_zoom_horizontal(val: float) -> None:
@@ -397,9 +399,8 @@ class DisplayManager:
         return self._viewport
 
     def reset_graph_y_autoscale(self) -> None:
-        """Restore default Y range so the next render expands from ``y_axis_intensity`` / intensity."""
-        self._viewport.y_min = 0.0
-        self._viewport.y_max = 1.0
+        """Re-enable continuous Y auto-scaling to the visible viewport range."""
+        self._y_autoscale = True
 
     def clear_peak_include_region(self) -> None:
         """Clear the click-to-include peak region."""
@@ -753,21 +754,26 @@ class DisplayManager:
         self._viewport.init_if_needed(data_width)
         self._viewport.clamp_x(data_width)
 
-        # Auto-rescale Y to data range when view is at default 0-1 and data exceeds it
-        if data_width > 0:
+        # Auto-rescale Y to visible viewport X range each frame
+        if data_width > 0 and self._y_autoscale:
             scale_src = (
                 data.y_axis_intensity
                 if getattr(data, "y_axis_intensity", None) is not None
                 else data.intensity
             )
-            i_min = float(np.min(scale_src))
-            i_max = float(np.max(scale_src))
-            if self._viewport.y_min == 0.0 and self._viewport.y_max == 1.0:
-                margin = 0.02
-                self._viewport.y_min = min(0.0, i_min) - margin
-                self._viewport.y_max = max(1.0, i_max) + margin
-                if self._viewport.y_max <= self._viewport.y_min:
-                    self._viewport.y_max = self._viewport.y_min + 1.0
+            x0 = max(0, int(self._viewport.x_start))
+            x1 = min(data_width, int(self._viewport.x_end) + 1)
+            if x1 > x0:
+                visible = scale_src[x0:x1]
+            else:
+                visible = scale_src
+            i_min = float(np.min(visible))
+            i_max = float(np.max(visible))
+            margin = max(0.02, (i_max - i_min) * 0.05)
+            self._viewport.y_min = i_min - margin
+            self._viewport.y_max = i_max + margin
+            if self._viewport.y_max <= self._viewport.y_min:
+                self._viewport.y_max = self._viewport.y_min + 1.0
 
         if self._graph_override is not None:
             src = self._graph_override
@@ -1386,6 +1392,10 @@ class DisplayManager:
     def set_button_disabled(self, action_name: str, disabled: bool) -> bool:
         """Set the disabled state of a button (greyed out, clicks ignored)."""
         return self._control_bar.set_button_disabled(action_name, disabled)
+
+    def set_button_icon(self, action_name: str, icon_type: str) -> bool:
+        """Change the icon of a button at runtime."""
+        return self._control_bar.set_button_icon(action_name, icon_type)
 
     def handle_key(self, key_char: str) -> bool:
         """Invoke button callback for shortcut. Returns True if handled."""

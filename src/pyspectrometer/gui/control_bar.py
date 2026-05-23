@@ -234,6 +234,21 @@ class ControlBar:
                 return True
         return False
 
+    def set_button_icon(self, action_name: str, icon_type: str) -> bool:
+        """Change the icon of a button at runtime (e.g. cycling normalization modes).
+
+        Returns:
+            True if button was found
+        """
+        for bar in [self._row1, self._row2]:
+            if bar is None:
+                continue
+            button = bar.get_button(action_name)
+            if button is not None:
+                button.icon_type = icon_type
+                return True
+        return False
+
     def set_status(self, key: str, value: str) -> None:
         """Set a status value to display.
 
@@ -255,7 +270,7 @@ class ControlBar:
         self._capture_duration_sec = duration_sec
 
     # Fixed order for status keys (left-to-right when drawn right-aligned).
-    _STATUS_ORDER = ("Calibrate", "Cal", "G", "E", "SG", "Ext", "Ref", "ABS", "Sel", "d")
+    _STATUS_ORDER = ("Calibrate", "Cal", "Nrm", "G", "E", "SG", "Ext", "Ref", "ABS", "Sel", "d")
 
     def get_status_segments(
         self,

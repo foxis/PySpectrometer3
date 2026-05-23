@@ -544,6 +544,8 @@ class CalibrationMode(BaseMode):
         enabled = self.toggle_accumulation()
         ctx.display.set_button_active("toggle_accumulation", enabled)
         ctx.display.set_button_active("toggle_averaging", False)
+        if enabled:
+            self._sync_normalization_for_acc()
         print(f"[ACC] Accumulation {'ON' if enabled else 'OFF'}")
 
     @property
@@ -588,6 +590,7 @@ class CalibrationMode(BaseMode):
             ButtonDefinition("Avg", "toggle_averaging", is_toggle=True, row=2, icon_type="avg"),
             ButtonDefinition("Max", "capture_peak", is_toggle=True, row=2, icon_type="peak_hold"),
             ButtonDefinition("Acc", "toggle_accumulation", is_toggle=True, row=2, icon_type="acc"),
+            self.normalization_button(row=2),
             ButtonDefinition("__gap__", "__gap__c2", row=2),
             ButtonDefinition("Ovrl", "toggle_overlay", is_toggle=True, row=2, icon_type="overlay"),
             ButtonDefinition("Pks", "show_peaks", is_toggle=True, row=2, icon_type="peaks"),

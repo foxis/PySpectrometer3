@@ -392,6 +392,28 @@ def _flip_h(img: np.ndarray, x1: int, y1: int, w: int, h: int, c: tuple) -> None
     cv2.arrowedLine(img, (cx + 1, cy), (bx2 - 1, cy), c, 1, cv2.LINE_AA, tipLength=0.35)
 
 
+def _norm_none(img: np.ndarray, x1: int, y1: int, w: int, h: int, c: tuple) -> None:
+    """Raw / no normalization: flat horizontal line (1:1)."""
+    bx1, by1, bx2, by2 = _inner(x1, y1, w, h)
+    cy = (by1 + by2) // 2
+    cv2.line(img, (bx1, cy), (bx2, cy), c, 1, cv2.LINE_AA)
+
+
+def _norm_max(img: np.ndarray, x1: int, y1: int, w: int, h: int, c: tuple) -> None:
+    """Max normalization: up-arrow touching a ceiling line."""
+    bx1, by1, bx2, by2 = _inner(x1, y1, w, h)
+    cx = (bx1 + bx2) // 2
+    cv2.line(img, (bx1, by1), (bx2, by1), c, 1, cv2.LINE_AA)
+    cv2.arrowedLine(img, (cx, by2), (cx, by1 + 1), c, 1, tipLength=0.4, line_type=cv2.LINE_AA)
+
+
+def _norm_sum(img: np.ndarray, x1: int, y1: int, w: int, h: int, c: tuple) -> None:
+    """Sum normalization: sigma shape (Greek uppercase Sigma)."""
+    bx1, by1, bx2, by2 = _inner(x1, y1, w, h)
+    cx = (bx1 + bx2) // 2
+    _polyline(img, [(bx2, by1), (bx1, by1), (cx, (by1 + by2) // 2), (bx1, by2), (bx2, by2)], c)
+
+
 def _pdf(img: np.ndarray, x1: int, y1: int, w: int, h: int, c: tuple) -> None:
     """Document sheet with folded corner (PDF report)."""
     bx1, by1, bx2, by2 = _inner(x1, y1, w, h, frac=0.18)
@@ -449,6 +471,9 @@ _REGISTRY: dict[str, Callable] = {
     "reset": _reset,
     "pdf": _pdf,
     "flip_h": _flip_h,
+    "norm_none": _norm_none,
+    "norm_max": _norm_max,
+    "norm_sum": _norm_sum,
 }
 
 
