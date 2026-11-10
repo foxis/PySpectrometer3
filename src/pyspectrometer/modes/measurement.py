@@ -78,6 +78,11 @@ class MeasurementMode(BaseMode):
         super().__init__()
         self.meas_state = MeasurementState()
 
+    @property
+    def reference_ratio_active(self) -> bool:
+        """A white reference turns the output into (S − D)/(W − D)."""
+        return self.meas_state.white_spectrum is not None
+
     def setup(self, ctx: ModeContext) -> None:
         """Register measurement-specific handlers."""
         super().setup(ctx)

@@ -216,8 +216,7 @@ class CsvViewerSpectrometer:
             np.asarray(loaded.intensity[:n], dtype=np.float32), wl[:n]
         )
         i_disp = np.asarray(i_refs, dtype=np.float32).copy()
-        if self._ctx.sensitivity_correction_enabled:
-            i_disp = self._sensitivity.apply(i_disp, wl[:n])
+        i_disp = self._mode.apply_sensitivity(i_disp, wl[:n], self._ctx)
         data = SpectrumData(
             intensity=i_disp[:n],
             wavelengths=wl[:n],
@@ -330,7 +329,7 @@ class CsvViewerSpectrometer:
                 dark_e = trim_optional_intensity_row(dark_intensity, n, mask)
                 white_e = trim_optional_intensity_row(white_intensity, n, mask)
         sens_col, sens_meta = build_sensitivity_for_export(
-            correction_enabled=self._ctx.sensitivity_correction_enabled,
+            correction_enabled=self._mode.sensitivity_applies(self._ctx),
             engine=self._sensitivity,
             wavelengths=data_e.wavelengths,
             sens_cfg=self.config.sensitivity,
@@ -381,7 +380,7 @@ class CsvViewerSpectrometer:
         measured_corrected = np.asarray(data_e.intensity[:n], dtype=np.float64)
 
         sens_col, sens_meta = build_sensitivity_for_export(
-            correction_enabled=ctx.sensitivity_correction_enabled,
+            correction_enabled=self._mode.sensitivity_applies(ctx),
             engine=self._sensitivity,
             wavelengths=data_e.wavelengths,
             sens_cfg=self.config.sensitivity,

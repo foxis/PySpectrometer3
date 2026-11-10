@@ -216,8 +216,9 @@ class Spectrometer:
 
         self._ctx.last_intensity_pre_sensitivity = intensity.copy()
 
-        if self._ctx.sensitivity_correction_enabled:
-            intensity = self._sensitivity.apply(intensity, self._calibration.wavelengths)
+        intensity = self._mode_instance.apply_sensitivity(
+            intensity, self._calibration.wavelengths, self._ctx
+        )
 
         n_wl = len(self._calibration.wavelengths)
         n_int = len(intensity)
@@ -368,7 +369,7 @@ class Spectrometer:
                 dark_e = trim_optional_intensity_row(dark_intensity, n, mask)
                 white_e = trim_optional_intensity_row(white_intensity, n, mask)
         sens_col, sens_meta = build_sensitivity_for_export(
-            correction_enabled=self._ctx.sensitivity_correction_enabled,
+            correction_enabled=self._mode_instance.sensitivity_applies(self._ctx),
             engine=self._ctx.sensitivity_engine,
             wavelengths=data_e.wavelengths,
             sens_cfg=self.config.sensitivity,
@@ -408,7 +409,7 @@ class Spectrometer:
         csv_path = self._exporter.generate_filename("waterfall", label=meta.get("Note", ""))
         min_wl = self._ctx.min_wavelength
         sens_col, sens_meta = build_sensitivity_for_export(
-            correction_enabled=self._ctx.sensitivity_correction_enabled,
+            correction_enabled=self._mode_instance.sensitivity_applies(self._ctx),
             engine=self._ctx.sensitivity_engine,
             wavelengths=wavelengths,
             sens_cfg=self.config.sensitivity,
@@ -502,7 +503,7 @@ class Spectrometer:
         wl = data_e.wavelengths
         sens_disp = None
         eng = ctx.sensitivity_engine
-        if ctx.sensitivity_correction_enabled and eng is not None:
+        if self._mode_instance.sensitivity_applies(ctx) and eng is not None:
             curve = eng.get_curve_for_display(np.asarray(wl, dtype=np.float64), 256)
             if curve is not None:
                 sens_disp = curve[0]
@@ -561,7 +562,7 @@ class Spectrometer:
         wl = data_e.wavelengths
         sens_disp = None
         eng = ctx.sensitivity_engine
-        if ctx.sensitivity_correction_enabled and eng is not None:
+        if self._mode_instance.sensitivity_applies(ctx) and eng is not None:
             curve = eng.get_curve_for_display(np.asarray(wl, dtype=np.float64), 256)
             if curve is not None:
                 sens_disp = curve[0]
@@ -612,7 +613,7 @@ class Spectrometer:
             else np.asarray(self._calibration.wavelengths, dtype=np.float64)
         )
         sens_col, sens_meta = build_sensitivity_for_export(
-            correction_enabled=ctx.sensitivity_correction_enabled,
+            correction_enabled=self._mode_instance.sensitivity_applies(ctx),
             engine=ctx.sensitivity_engine,
             wavelengths=wl_s,
             sens_cfg=self.config.sensitivity,
@@ -663,7 +664,7 @@ class Spectrometer:
             print("[Export] No pre-sensitivity spectrum available for PDF")
             return
         sens_col, sens_meta = build_sensitivity_for_export(
-            correction_enabled=ctx.sensitivity_correction_enabled,
+            correction_enabled=self._mode_instance.sensitivity_applies(ctx),
             engine=ctx.sensitivity_engine,
             wavelengths=data_e.wavelengths,
             sens_cfg=self.config.sensitivity,

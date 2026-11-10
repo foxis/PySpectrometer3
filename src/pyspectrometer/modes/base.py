@@ -129,6 +129,31 @@ class BaseMode(ABC):
         """
         pass
 
+    @property
+    def reference_ratio_active(self) -> bool:
+        """True when ``process_spectrum`` outputs a dark/white ratio (T, R or absorbance).
+
+        The instrument response cancels in a ratio, so sensitivity correction must
+        not be applied on top of it. Modes with a white reference override this.
+        """
+        return False
+
+    def sensitivity_applies(self, ctx: "ModeContext") -> bool:
+        """Whether the S correction is applied to this mode's output right now."""
+        return bool(ctx.sensitivity_correction_enabled) and not self.reference_ratio_active
+
+    def apply_sensitivity(
+        self,
+        intensity: np.ndarray,
+        wavelengths: np.ndarray,
+        ctx: "ModeContext",
+    ) -> np.ndarray:
+        """Apply the spectral sensitivity correction to an emissive trace, else pass through."""
+        engine = getattr(ctx, "sensitivity_engine", None)
+        if engine is None or not self.sensitivity_applies(ctx):
+            return intensity
+        return engine.apply(intensity, wavelengths)
+
     @abstractmethod
     def get_overlay(
         self,

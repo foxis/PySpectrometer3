@@ -72,7 +72,11 @@ def _apply_sensitivity_engine(
     src_wl: np.ndarray,
     ctx: Any,
 ) -> np.ndarray:
-    """Match measurement-mode Load+ sensitivity: CSV column divides intensity; else engine."""
+    """Match measurement-mode Load+ sensitivity: CSV column divides intensity; else engine.
+
+    Like ``SensitivityCorrection.apply``: divide by the peak-normalised curve, no
+    per-trace renormalisation, so overlays keep their level relative to each other.
+    """
     if loaded_sens is not None:
         sens = np.interp(
             wavelengths.astype(np.float64),
@@ -85,10 +89,7 @@ def _apply_sensitivity_engine(
         corrected = np.asarray(intensity, dtype=np.float64).copy()
         mask = sens > 1e-6
         corrected[mask] = intensity[mask] / sens[mask]
-        peak_c = float(np.max(corrected))
-        if peak_c > 1e-6:
-            corrected /= peak_c
-        return np.clip(corrected, 0, 1).astype(np.float32)
+        return corrected.astype(np.float32)
 
     engine = getattr(ctx, "sensitivity_engine", None)
     if engine is not None:
@@ -134,7 +135,11 @@ def overlay_display_intensity(
     dark_session: np.ndarray | None,
     white_session: np.ndarray | None,
 ) -> np.ndarray:
-    """Intensity values for graph/export: same units as main trace for current S toggle."""
+    """Intensity values for graph/export: same units as main trace for current S toggle.
+
+    A trace corrected with a white reference is a ratio, where the instrument
+    response cancels, so sensitivity is applied only to traces without a white.
+    """
     base = overlay_dark_white_corrected(
         overlay,
         target_wl,
@@ -142,7 +147,8 @@ def overlay_display_intensity(
         white_session=white_session,
     )
     base = np.clip(np.asarray(base, dtype=np.float64), 0, 1)
-    if not sensitivity_enabled:
+    is_ratio = overlay.white is not None or white_session is not None
+    if not sensitivity_enabled or is_ratio:
         return base.astype(np.float32)
     sw = np.asarray(overlay.source_wavelengths, dtype=np.float64).ravel()
     return _apply_sensitivity_engine(

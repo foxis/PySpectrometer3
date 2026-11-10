@@ -458,6 +458,14 @@ class ColorScienceMode(BaseMode):
         ctx.display.set_button_active("freeze", not frozen)
         print(f"[FREEZE] Spectrum {'FROZEN' if frozen else 'LIVE'}")
 
+    @property
+    def reference_ratio_active(self) -> bool:
+        """Reflectance/transmittance with a white reference output (S − D)/(W − D)."""
+        return self._is_white_set() and self.color_state.measurement_type in (
+            ColorMeasurementType.REFLECTANCE,
+            ColorMeasurementType.TRANSMITTANCE,
+        )
+
     def _is_white_set(self) -> bool:
         """True when a white reference is set for the current type."""
         return self.color_state.white_spectrum is not None

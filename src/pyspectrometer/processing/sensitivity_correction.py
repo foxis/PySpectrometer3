@@ -150,11 +150,13 @@ class SensitivityCorrection:
         intensity: np.ndarray,
         wavelengths: np.ndarray,
     ) -> np.ndarray:
-        """Divide intensity by the sensitivity curve and renormalise to the input peak.
+        """Divide intensity by the peak-normalised sensitivity curve.
 
-        Dividing by the peak-normalised sensitivity reshapes the spectral
-        response without clipping. Renormalising to the corrected peak
-        keeps the output in the same amplitude range as the input.
+        The curve is scaled so its peak is 1, so the output keeps the input's
+        absolute level at the most sensitive wavelength and is boosted where the
+        response is weaker. No per-frame renormalisation: two captures at
+        different levels keep their ratio. Apply only to emissive spectra; in a
+        dark/white ratio the response cancels (see ``BaseMode.sensitivity_applies``).
         """
         sensitivity = self.interpolate(wavelengths)
         if sensitivity is None:
@@ -172,11 +174,6 @@ class SensitivityCorrection:
         mask = sensitivity > 1e-6
         corrected[mask] = intensity_f[mask] / sensitivity[mask]
         corrected[~mask] = intensity_f[~mask]
-
-        corrected_peak = float(np.max(corrected))
-        if corrected_peak > 1e-6:
-            corrected /= corrected_peak
-
         return corrected
 
     def get_curve_for_display(

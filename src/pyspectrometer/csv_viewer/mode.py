@@ -125,6 +125,11 @@ class CsvViewerMode(BaseMode):
         """No camera strip — locked to 'none'."""
         return ["none"]
 
+    @property
+    def reference_ratio_active(self) -> bool:
+        """Active refs with a white column make the trace a dark/white ratio."""
+        return self._view.refs_active and self._view.white is not None
+
     def on_start(self, ctx: "ModeContext") -> None:
         ctx.display.preview_mode = "none"
         self._sync_button_states(ctx)

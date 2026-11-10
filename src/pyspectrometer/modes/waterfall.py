@@ -138,7 +138,7 @@ class WaterfallMode(MeasurementMode):
             "White_acq": self.meas_state.white_acq or None,
         }
         sens_col, sens_meta = build_sensitivity_for_export(
-            correction_enabled=ctx.sensitivity_correction_enabled,
+            correction_enabled=self.sensitivity_applies(ctx),
             engine=ctx.sensitivity_engine,
             wavelengths=wl,
             sens_cfg=ctx.calibration.sensitivity_settings,
