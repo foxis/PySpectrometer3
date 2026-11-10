@@ -12,6 +12,7 @@ from ..core.spectrum import Peak, SpectrumData
 if TYPE_CHECKING:
     from ..config import SensitivityConfig
 from ..processing.peak_detection import peak_widths_nm
+from ..processing.reference_correction import transmittance_and_absorbance
 from .base import ExporterInterface
 
 
@@ -64,22 +65,17 @@ def build_absorption_metadata(
 ) -> dict[str, Any]:
     """Build metadata for absorbance and relative power density absorbed (when white ref set).
 
-    Transmission T = (measured - dark) / (white - dark). Absorbance A = -log10(T).
-    Fraction absorbed (relative power density absorbed) = 1 - T.
+    Transmission T = (measured - dark) / (white - dark), unclipped (T > 1 gives A < 0 and a
+    negative fraction absorbed). Absorbance A = -log10(T). Fraction absorbed = 1 - T.
+    Summaries cover only pixels where the white reference has signal.
     """
     out: dict[str, Any] = {}
-    n = min(len(measured), len(white))
-    if n == 0:
+    if min(len(measured), len(white)) == 0:
         return out
-    measured = measured[:n].astype(np.float64)
-    white = np.asarray(white[:n], dtype=np.float64)
-    if dark is not None:
-        dark = np.asarray(dark[:n], dtype=np.float64)
-        white = white - dark
-        measured = measured - dark
-    white = np.maximum(white, 1e-10)
-    transmission = np.clip(measured / white, 1e-10, 1.0)
-    absorbance = -np.log10(transmission)
+    transmission, absorbance, valid = transmittance_and_absorbance(measured, dark, white)
+    if not np.any(valid):
+        return out
+    transmission, absorbance = transmission[valid], absorbance[valid]
     fraction_absorbed = 1.0 - transmission
     out["Absorbance_mean"] = f"{float(np.mean(absorbance)):.4f}"
     out["Absorbance_max"] = f"{float(np.max(absorbance)):.4f}"

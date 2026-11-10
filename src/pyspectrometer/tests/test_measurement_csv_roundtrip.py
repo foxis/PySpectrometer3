@@ -64,3 +64,13 @@ def test_saved_measurement_reloads_to_the_same_transmittance(tmp_path) -> None:
 
     np.testing.assert_allclose(t_live, 0.3, atol=1e-6)
     np.testing.assert_allclose(t_reloaded, 0.3, atol=1e-4)
+
+
+def test_absorbance_summary_keeps_transmittance_above_one() -> None:
+    """A lens concentrating light gives T = 1.05: the header must say A < 0, not 0."""
+    from ..export.csv_exporter import build_absorption_metadata
+
+    meta = build_absorption_metadata(DARK + 1.05 * LAMP, DARK, DARK + LAMP)
+
+    assert float(meta["Absorbance_mean"]) == round(-np.log10(1.05), 4)
+    assert float(meta["Fraction_absorbed_mean"]) == -0.05

@@ -54,3 +54,24 @@ def apply_dark_white_correction(
         result = apply_white_correction(result, white, dark)
 
     return result.astype(np.float32)
+
+
+def transmittance_and_absorbance(
+    measured: np.ndarray,
+    dark: np.ndarray | None,
+    white: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Per-pixel T = (S − D)/(W − D), A = −log10(T) and the mask of pixels with a reference.
+
+    T is unclipped (T > 1 gives A < 0). A uses a 1e-10 floor on T only to stay finite.
+    Pixels where ``white - dark <= MIN_REFERENCE_SIGNAL`` have no reference: T = 0 and
+    ``valid`` is False there.
+    """
+    n = min(len(measured), len(white))
+    s = np.asarray(measured[:n], dtype=np.float64)
+    w = np.asarray(white[:n], dtype=np.float64)
+    d = None if dark is None else np.asarray(dark[:n], dtype=np.float64)
+    t = apply_dark_white_correction(s, d, w).astype(np.float64)
+    valid = (w - (d if d is not None else 0.0)) > MIN_REFERENCE_SIGNAL
+    a = -np.log10(np.maximum(t, 1e-10))
+    return t, a, valid
