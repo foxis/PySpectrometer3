@@ -268,7 +268,11 @@ class MeasurementMode(BaseMode):
         return metadata
 
     def _on_save(self, ctx: ModeContext) -> None:
-        """Handle save button."""
+        """Handle save button.
+
+        "Measured" is the raw (post-averaging, pre-correction) SPD, next to the Dark
+        and White columns, so a reload recomputes (M − D)/(W − D) exactly once.
+        """
         if ctx.last_data is None:
             print("[SAVE] No spectrum data available")
             return
@@ -276,12 +280,16 @@ class MeasurementMode(BaseMode):
         wl = ctx.last_data.wavelengths
         extras = self.overlay_export_columns(ctx, wl)
         extra_spectra = [(name, wl, sp) for name, sp in extras] if extras else None
+        measured_pre = getattr(self, "_last_measured_pre_correction", None)
         ctx.save_snapshot(
             ctx.last_data,
             dark_intensity=self.meas_state.dark_spectrum,
             white_intensity=self.meas_state.white_spectrum,
             metadata=metadata,
             extra_spectra=extra_spectra,
+            measured_raw_intensity=(
+                measured_pre if measured_pre is not None else ctx.last_raw_intensity
+            ),
         )
 
     def _on_export_vector(self, ctx: ModeContext) -> None:
