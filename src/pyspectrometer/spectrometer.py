@@ -181,6 +181,9 @@ class Spectrometer:
 
     def _process_intensity(self, frame: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Extract intensity, apply freeze/hold, mode processing, sensitivity correction. Returns (intensity, cropped)."""
+        self._mode_instance.note_acquisition(
+            getattr(self._camera, "exposure", None), getattr(self._camera, "gain", None)
+        )
         max_val = float(CAPTURE_UINT16_MAX)
         extraction_result = self._extractor.extract(frame, max_val=max_val)
         cropped = extraction_result.cropped_frame

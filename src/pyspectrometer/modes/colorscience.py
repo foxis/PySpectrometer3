@@ -485,6 +485,7 @@ class ColorScienceMode(BaseMode):
         if self.color_state.dark_spectrum is not None:
             self.color_state.dark_spectrum = None
             self.color_state.dark_acq = ""
+            self.forget_reference("dark")
             ctx.display.set_button_active("set_dark", False)
             print("[COLOR] Dark reference cleared")
             return
@@ -493,6 +494,7 @@ class ColorScienceMode(BaseMode):
             return
         self.color_state.dark_acq = self.acq_label(ctx.display.state.hold_peaks)
         self.color_state.dark_spectrum = raw.copy()
+        self.record_reference(ctx, "dark")
         ctx.display.set_button_active("set_dark", True)
         print("[COLOR] Dark reference set")
 
@@ -510,6 +512,7 @@ class ColorScienceMode(BaseMode):
             self.color_state.white_spectrum = None
             self.color_state.white_acq = ""
             self.color_state.white_max = 1.0
+            self.forget_reference("white")
             ctx.display.set_button_active("set_white", False)
             print("[COLOR] White level cleared")
             return
@@ -519,6 +522,7 @@ class ColorScienceMode(BaseMode):
             return
         self.color_state.white_acq = self.acq_label(ctx.display.state.hold_peaks)
         self.color_state.white_spectrum = raw.copy()
+        self.record_reference(ctx, "white")
         dark = self.color_state.dark_spectrum
         white_arr = np.asarray(raw, dtype=np.float64)
         if dark is not None:
@@ -550,6 +554,7 @@ class ColorScienceMode(BaseMode):
             self.color_state.white_spectrum = None
             self.color_state.white_acq = ""
             self.color_state.show_absorption = False
+            self.forget_reference("white")
             ctx.display.set_button_active("set_white", False)
             ctx.display.set_button_active("show_absorption", False)
             ctx.display.set_button_disabled("show_absorption", True)
@@ -560,6 +565,7 @@ class ColorScienceMode(BaseMode):
             return
         self.color_state.white_acq = self.acq_label(ctx.display.state.hold_peaks)
         self.color_state.white_spectrum = raw.copy()
+        self.record_reference(ctx, "white")
         ctx.display.set_button_active("set_white", True)
         ctx.display.set_button_disabled("show_absorption", False)
         print("[COLOR] White reference set")
@@ -653,6 +659,7 @@ class ColorScienceMode(BaseMode):
             "Dark_acq": self.color_state.dark_acq or None,
             "White_acq": self.color_state.white_acq or None,
         }
+        metadata.update(self.reference_metadata(ctx))
         if ctx.last_data is None:
             return metadata
 

@@ -1,5 +1,6 @@
 """Base class for operating modes."""
 
+import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -44,6 +45,35 @@ class ModeState:
     lamp_enabled: bool = False
 
 
+@dataclass(frozen=True)
+class ReferenceSettings:
+    """Acquisition settings in force when a dark or white reference was captured.
+
+    A ratio (S − D)/(W − D) is only valid when sample and references share the
+    same exposure and gain; these are compared against the live camera.
+    """
+
+    exposure_us: int | None
+    gain: float | None
+    frames: int
+    lamp_pct: float | None
+    captured_at: float
+
+    def matches(self, exposure_us: int | None, gain: float | None) -> bool:
+        same_exposure = self.exposure_us is None or exposure_us == self.exposure_us
+        same_gain = self.gain is None or (gain is not None and abs(gain - self.gain) < 1e-6)
+        return same_exposure and same_gain
+
+    def metadata(self, prefix: str) -> dict[str, str | None]:
+        return {
+            f"{prefix}_exposure_us": None if self.exposure_us is None else str(self.exposure_us),
+            f"{prefix}_gain": None if self.gain is None else f"{self.gain:.2f}",
+            f"{prefix}_frames": str(self.frames),
+            f"{prefix}_lamp_pct": None if self.lamp_pct is None else f"{self.lamp_pct:.1f}",
+            f"{prefix}_time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.captured_at)),
+        }
+
+
 @dataclass
 class ButtonDefinition:
     """Definition of a button for the mode's control bar."""
@@ -72,6 +102,83 @@ class BaseMode(ABC):
         self._callbacks: dict[str, Callable[[], None]] = {}
         self._ctx: ModeContext | None = None
         self._normalization: NormalizationProcessor | None = None
+        self._reference_settings: dict[str, ReferenceSettings] = {}
+        self._last_acquisition: tuple[int | None, float | None] | None = None
+
+    # ------------------------------------------------------------------
+    # Reference capture bookkeeping (dark / white)
+    # ------------------------------------------------------------------
+
+    @property
+    def references_active(self) -> bool:
+        """True while any dark or white reference is held."""
+        return bool(self._reference_settings)
+
+    def reset_accumulation(self) -> None:
+        """Restart Avg/Acc from the next frame (mode stays on)."""
+        self.state.accumulated_frames = 0
+        self.state.accumulated_intensity = None
+
+    def note_acquisition(self, exposure_us: int | None, gain: float | None) -> None:
+        """Called per frame with the camera settings; a change restarts Avg/Acc.
+
+        Frames taken at different exposure or gain are not on one scale, so they
+        must never be averaged together.
+        """
+        current = (exposure_us, gain)
+        if self._last_acquisition is not None and current != self._last_acquisition:
+            self.reset_accumulation()
+        self._last_acquisition = current
+
+    def record_reference(self, ctx: "ModeContext", kind: str) -> ReferenceSettings:
+        """Snapshot settings for a just-captured reference; restart Avg/Acc; lock AE/AG."""
+        lamp_pct = ctx.display.get_led_intensity_value() if self.state.lamp_enabled else None
+        exposure = getattr(ctx.camera, "exposure", None)
+        gain = getattr(ctx.camera, "gain", None)
+        snap = ReferenceSettings(
+            exposure_us=None if exposure is None else int(exposure),
+            gain=None if gain is None else float(gain),
+            frames=max(1, self.state.accumulated_frames),
+            lamp_pct=None if lamp_pct is None else float(lamp_pct),
+            captured_at=time.time(),
+        )
+        self._reference_settings[kind] = snap
+        self.reset_accumulation()
+        for flag, button in (("auto_gain_enabled", "auto_gain"),
+                             ("auto_exposure_enabled", "auto_exposure")):
+            if getattr(ctx, flag, False):
+                setattr(ctx, flag, False)
+                ctx.display.set_button_active(button, False)
+                print(f"[REF] {button} switched off: references need fixed exposure/gain")
+        return snap
+
+    def forget_reference(self, kind: str | None = None) -> None:
+        """Drop one reference snapshot, or all when *kind* is None."""
+        if kind is None:
+            self._reference_settings.clear()
+        else:
+            self._reference_settings.pop(kind, None)
+
+    def reference_mismatch(self, ctx: "ModeContext") -> str | None:
+        """Names of references taken at other exposure/gain than the camera now, else None."""
+        exposure = getattr(ctx.camera, "exposure", None)
+        gain = getattr(ctx.camera, "gain", None)
+        stale = [
+            kind
+            for kind, snap in sorted(self._reference_settings.items())
+            if not snap.matches(None if exposure is None else int(exposure), gain)
+        ]
+        return ", ".join(stale) if stale else None
+
+    def reference_metadata(self, ctx: "ModeContext") -> dict[str, str | None]:
+        """CSV header fields: each reference's settings and whether they match now."""
+        out: dict[str, str | None] = {}
+        for kind, snap in sorted(self._reference_settings.items()):
+            out.update(snap.metadata(kind.capitalize()))
+        if self._reference_settings:
+            mismatch = self.reference_mismatch(ctx)
+            out["Reference_settings_match"] = "yes" if mismatch is None else f"no ({mismatch})"
+        return out
 
     def set_normalization(self, proc: NormalizationProcessor) -> None:
         """Attach the pipeline normalization processor (called by spectrometer before setup).
@@ -348,10 +455,20 @@ class BaseMode(ABC):
         ctx.display.clear_peak_include_region()
         print("[PEAK] Cleared peak include region")
 
+    def _auto_control_locked(self, ctx: "ModeContext", button: str) -> bool:
+        """AE/AG stay off while references are held: a ratio needs fixed exposure/gain."""
+        if not self.references_active:
+            return False
+        ctx.display.set_button_active(button, False)
+        print(f"[REF] {button} locked off while dark/white references are set; clear them first")
+        return True
+
     def _on_toggle_auto_gain(self) -> None:
         """Toggle auto gain."""
         ctx = self._ctx
         if ctx is None:
+            return
+        if not ctx.auto_gain_enabled and self._auto_control_locked(ctx, "auto_gain"):
             return
         ctx.auto_gain_enabled = not ctx.auto_gain_enabled
         ctx.display.set_button_active("auto_gain", ctx.auto_gain_enabled)
@@ -361,6 +478,8 @@ class BaseMode(ABC):
         """Toggle auto exposure."""
         ctx = self._ctx
         if ctx is None:
+            return
+        if not ctx.auto_exposure_enabled and self._auto_control_locked(ctx, "auto_exposure"):
             return
         ctx.auto_exposure_enabled = not ctx.auto_exposure_enabled
         ctx.display.set_button_active("auto_exposure", ctx.auto_exposure_enabled)

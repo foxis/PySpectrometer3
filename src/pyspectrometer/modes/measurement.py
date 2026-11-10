@@ -184,6 +184,7 @@ class MeasurementMode(BaseMode):
             self.meas_state.dark_spectrum = None
             self.meas_state.dark_acq = ""
             self.meas_state.subtract_dark = True
+            self.forget_reference("dark")
             ctx.display.set_button_active("set_dark", False)
             print("[DARK] Dark reference cleared")
             return
@@ -194,6 +195,7 @@ class MeasurementMode(BaseMode):
             return
         self.meas_state.dark_acq = self.acq_label(ctx.display.state.hold_peaks)
         self.set_dark_reference(raw)
+        self.record_reference(ctx, "dark")
         ctx.display.set_button_active("set_dark", True)
 
     def _on_set_white(self, ctx: ModeContext) -> None:
@@ -202,6 +204,7 @@ class MeasurementMode(BaseMode):
             self.meas_state.white_spectrum = None
             self.meas_state.white_acq = ""
             self.meas_state.show_absorption = False
+            self.forget_reference("white")
             ctx.display.set_button_active("set_white", False)
             ctx.display.set_button_active("show_absorption", False)
             ctx.display.set_button_disabled("show_absorption", True)
@@ -214,6 +217,7 @@ class MeasurementMode(BaseMode):
             return
         self.meas_state.white_acq = self.acq_label(ctx.display.state.hold_peaks)
         self.set_white_reference(raw)
+        self.record_reference(ctx, "white")
         ctx.display.set_button_active("set_white", True)
 
     def _on_clear_refs(self, ctx: ModeContext) -> None:
@@ -246,6 +250,7 @@ class MeasurementMode(BaseMode):
             "White_acq": self.meas_state.white_acq or None,
             "Note": "",
         }
+        metadata.update(self.reference_metadata(ctx))
         if ctx.last_data is None:
             return metadata
         markers_peaks = build_markers_peaks_metadata(
@@ -404,6 +409,9 @@ class MeasurementMode(BaseMode):
         ctx.display.set_sensitivity_overlay(None)
         for key, value in self.get_status().items():
             ctx.display.set_status(key, value)
+        if self.references_active:
+            stale = self.reference_mismatch(ctx)
+            ctx.display.set_status("Ref", "OK" if stale is None else f"E/G CHANGED ({stale})")
 
     @property
     def mode_type(self) -> ModeType:
@@ -632,6 +640,7 @@ class MeasurementMode(BaseMode):
         self.meas_state.subtract_dark = True
         self.meas_state.show_raw_overlay = False
         self.meas_state.show_absorption = False
+        self.forget_reference()
         print("[Measurement] All references cleared")
 
     def get_status(self) -> dict[str, str]:
