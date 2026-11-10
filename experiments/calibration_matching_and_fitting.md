@@ -112,7 +112,7 @@ Both metrics are run; the path with more points wins.
 
 ## 4. Inverse Cauchy Fit
 
-**Source:** `pyspectrometer.processing.calibration.cauchy_fit`
+**Source:** `pyspectrometer.processing.calibration.dispersion` (the `cauchy` model; the default is now `poly2`, a centred quadratic for gratings)
 
 Prism dispersion is modeled as inverse Cauchy: wavelength vs pixel follows `1/λ² ≈ poly(pixel)`.
 
@@ -146,7 +146,7 @@ flowchart LR
     subgraph processing["pyspectrometer.processing.calibration"]
         extremum["extremum.py"] --> triplet["triplet.py"]
         triplet --> matcher["matcher.py"]
-        matcher --> cauchy["cauchy_fit.py"]
+        matcher --> cauchy["dispersion.py"]
         calibrate["calibrate.py"] --> extremum
         calibrate --> triplet
         calibrate --> matcher

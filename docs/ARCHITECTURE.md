@@ -507,7 +507,7 @@ src/pyspectrometer/
 │   ├── sensitivity_correction.py
 │   ├── sensitivity_curve_fit.py
 │   ├── sensor_units.py
-│   └── calibration/         # hough_matching, cauchy_fit, detect_peaks, extremum
+│   └── calibration/         # hough_matching, dispersion (poly2 / cauchy fit), detect_peaks, extremum
 ├── core/
 │   ├── calibration.py       # Calibration, load/save
 │   ├── calibration_io.py
