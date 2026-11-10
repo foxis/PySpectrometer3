@@ -84,6 +84,16 @@ class MeasurementMode(BaseMode):
         """A white reference turns the output into (S − D)/(W − D)."""
         return self.meas_state.white_spectrum is not None
 
+    @property
+    def effective_dark(self) -> np.ndarray | None:
+        """The dark actually subtracted: the reference when subtraction is on, else None.
+
+        The one definition used by the live trace, the Transmittance/Absorbance columns,
+        the header's absorbance summary, overlays and the saved Dark column, so a file
+        reloads to the trace that was on screen.
+        """
+        return self.meas_state.dark_spectrum if self.meas_state.subtract_dark else None
+
     def setup(self, ctx: ModeContext) -> None:
         """Register measurement-specific handlers."""
         super().setup(ctx)
@@ -251,6 +261,8 @@ class MeasurementMode(BaseMode):
             "White_acq": self.meas_state.white_acq or None,
             "Note": "",
         }
+        if self.meas_state.dark_spectrum is not None:
+            metadata["Dark_subtracted"] = "yes" if self.meas_state.subtract_dark else "no"
         metadata.update(self.reference_metadata(ctx))
         metadata.update(self.acquisition_metadata(ctx))
         if ctx.last_data is None:
@@ -268,7 +280,7 @@ class MeasurementMode(BaseMode):
         ):
             absorption_meta = build_absorption_metadata(
                 ctx.last_intensity_accumulated,
-                self.meas_state.dark_spectrum,
+                self.effective_dark,
                 self.meas_state.white_spectrum,
             )
             metadata.update(absorption_meta)
@@ -292,7 +304,7 @@ class MeasurementMode(BaseMode):
         extra_spectra = [(name, wl, sp) for name, sp in self.overlay_export_columns(ctx, wl)]
         white = self.meas_state.white_spectrum
         if white is not None and measured is not None:
-            dark = self.meas_state.dark_spectrum if self.meas_state.subtract_dark else None
+            dark = self.effective_dark
             t, a, _ = transmittance_and_absorbance(measured, dark, white)
             n = min(len(wl), len(t))
             extra_spectra = [
@@ -302,7 +314,7 @@ class MeasurementMode(BaseMode):
             ]
         ctx.save_snapshot(
             ctx.last_data,
-            dark_intensity=self.meas_state.dark_spectrum,
+            dark_intensity=self.effective_dark,
             white_intensity=white,
             metadata=metadata,
             extra_spectra=extra_spectra or None,
@@ -525,7 +537,7 @@ class MeasurementMode(BaseMode):
         reference, Acc shows ``N × (mean − dark)`` to bring up weak signals.
         """
         result = intensity.astype(np.float64)
-        dark = self.meas_state.dark_spectrum if self.meas_state.subtract_dark else None
+        dark = self.effective_dark
         white = self.meas_state.white_spectrum
 
         if self.state.integration_mode != "none":
@@ -574,7 +586,7 @@ class MeasurementMode(BaseMode):
         wl = np.asarray(wavelengths, dtype=np.float64)
         rows: list[tuple[str, np.ndarray]] = []
         sens_on = ctx.sensitivity_correction_enabled
-        dk = self.meas_state.dark_spectrum
+        dk = self.effective_dark
         wh = self.meas_state.white_spectrum
         for ov in self.meas_state.extra_overlays:
             col = overlay_display_intensity(
@@ -598,7 +610,7 @@ class MeasurementMode(BaseMode):
         n = len(wavelengths)
         out: list[tuple[np.ndarray, tuple[int, int, int]]] = []
         sens_on = ctx.sensitivity_correction_enabled
-        dk = self.meas_state.dark_spectrum
+        dk = self.effective_dark
         wh = self.meas_state.white_spectrum
         wl = np.asarray(wavelengths, dtype=np.float64)
         for i, ov in enumerate(self.meas_state.extra_overlays):

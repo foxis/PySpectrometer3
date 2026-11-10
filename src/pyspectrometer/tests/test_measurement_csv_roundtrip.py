@@ -108,3 +108,39 @@ def test_measurement_csv_has_explicit_transmittance_and_absorbance_columns(tmp_p
 
     loaded = load_csv(path)
     assert "Transmittance" not in loaded.extra_columns and "Absorbance" not in loaded.extra_columns
+
+
+def test_dark_not_subtracted_gives_one_answer_in_live_view_columns_header_and_reload(tmp_path) -> None:
+    """With dark subtraction off, every T in the file must be the same T the screen showed."""
+    import csv
+
+    mode = MeasurementMode()
+    mode.meas_state.dark_spectrum = DARK.copy()
+    mode.meas_state.white_spectrum = (DARK + LAMP).copy()
+    mode.meas_state.subtract_dark = False
+    t_live = mode.process_spectrum(DARK + 0.3 * LAMP, WL)
+
+    saved: dict = {}
+    ctx = _ctx_recording_saves(saved)
+    ctx.last_data = SpectrumData(intensity=t_live, wavelengths=WL)
+    ctx.last_intensity_accumulated = mode._last_measured_pre_correction
+    mode._on_save(ctx)
+    path = tmp_path / "m.csv"
+    CSVExporter(output_dir=tmp_path).export(
+        saved["data"],
+        path,
+        dark_intensity=saved["dark_intensity"],
+        white_intensity=saved["white_intensity"],
+        metadata=saved["metadata"],
+        measured_raw_intensity=saved.get("measured_raw_intensity"),
+        extra_columns=[(n, (w, s)) for n, w, s in saved.get("extra_spectra") or []],
+    )
+    with open(path, encoding="utf-8") as f:
+        rows = list(csv.DictReader(line for line in f if not line.startswith("#")))
+    t_column = np.array([float(r["Transmittance"]) for r in rows])
+    loaded = load_csv(path)
+    t_reloaded = CsvViewerMode(loaded).process_spectrum(loaded.intensity, loaded.wavelengths)
+
+    np.testing.assert_allclose(t_column, t_live, atol=1e-5)
+    np.testing.assert_allclose(t_reloaded, t_live, atol=1e-4)
+    assert float(saved["metadata"]["Absorbance_mean"]) == round(float(np.mean(-np.log10(t_live))), 4)

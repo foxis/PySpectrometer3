@@ -101,14 +101,14 @@ class WaterfallMode(MeasurementMode):
             if last_measured is not None:
                 absorption_meta = build_absorption_metadata(
                     last_measured,
-                    self.meas_state.dark_spectrum,
+                    self.effective_dark,
                     self.meas_state.white_spectrum,
                 )
                 metadata.update(absorption_meta)
         ctx.save_waterfall_snapshot(
             rows,
             wl,
-            dark_intensity=self.meas_state.dark_spectrum,
+            dark_intensity=self.effective_dark,
             white_intensity=self.meas_state.white_spectrum,
             metadata=metadata,
         )
@@ -147,7 +147,7 @@ class WaterfallMode(MeasurementMode):
         wl_rec, dark_rec, white_rec, sens_rec, src_n, row_mask = waterfall_rec_trim_bundle(
             wl,
             ctx.min_wavelength,
-            self.meas_state.dark_spectrum,
+            self.effective_dark,
             self.meas_state.white_spectrum,
             sens_col,
         )
