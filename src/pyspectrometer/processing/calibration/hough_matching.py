@@ -37,6 +37,50 @@ def _filter_non_crossing(cal_points: list[tuple[int, float]]) -> list[tuple[int,
     return result
 
 
+# Matching passes: (tolerance nm, polynomial degree of the dispersion used to predict).
+# The first pass uses the RANSAC line, which can be several nm off on a curved axis;
+# later passes refit on the matches so far and tighten the tolerance.
+_MATCH_PASSES: tuple[tuple[float, int], ...] = ((8.0, 1), (4.0, 2), (2.0, 2))
+
+
+def _match_measured_to_reference(
+    meas_px: np.ndarray,
+    meas_is_dip: np.ndarray,
+    ref_wl: np.ndarray,
+    ref_is_dip: np.ndarray,
+    slope: float,
+    intercept: float,
+) -> list[tuple[int, float]]:
+    """Pair measured features with same-type reference features, one to one.
+
+    Returns ``(measured pixel, reference wavelength)`` pairs. A measured feature is
+    matched to the nearest reference feature of its type within the pass tolerance,
+    predicted through the current dispersion estimate; a reference used twice keeps
+    only its closest measured feature.
+    """
+    coeffs = np.array([slope, intercept], dtype=np.float64)
+    pairs: list[tuple[float, float]] = []
+    for tol_nm, degree in _MATCH_PASSES:
+        predicted = np.polyval(coeffs, meas_px)
+        best_for_ref: dict[int, tuple[float, int]] = {}
+        for i, (pred, is_dip) in enumerate(zip(predicted, meas_is_dip)):
+            same = np.flatnonzero(ref_is_dip == is_dip)
+            if same.size == 0:
+                continue
+            j = int(same[np.argmin(np.abs(ref_wl[same] - pred))])
+            dist = abs(float(ref_wl[j]) - float(pred))
+            if dist <= tol_nm and (j not in best_for_ref or dist < best_for_ref[j][0]):
+                best_for_ref[j] = (dist, i)
+        candidate = [(float(meas_px[i]), float(ref_wl[j])) for j, (_, i) in best_for_ref.items()]
+        if len(candidate) < degree + 2:
+            break
+        pairs = candidate
+        p = np.array([a for a, _ in pairs])
+        w = np.array([b for _, b in pairs])
+        coeffs = np.polyfit(p, w, degree)
+    return [(int(round(p)), w) for p, w in pairs]
+
+
 @dataclass
 class PeakDipResult:
     """Result of peak/dip type-aware alignment."""
@@ -382,18 +426,10 @@ def calibrate_spectrum_anchors(
 
     wl_linear = best_m * px_arr + best_c
 
-    # Collect cal_points from reference features via inverse linear mapping.
-    # This avoids local kinks caused by a single mis-snapped measured feature.
-    cal_points: list[tuple[int, float]] = []
-    for w_ref in rw:
-        px_f = (float(w_ref) - best_c) / best_m if best_m != 0.0 else 0.0
-        if 0.0 <= px_f <= float(n_pixels - 1):
-            cal_points.append((int(round(px_f)), float(w_ref)))
-
-    # Always anchor the full span.
-    cal_points.append((0, float(wl_linear[0])))
-    cal_points.append((n_pixels - 1, float(wl_linear[-1])))
-
+    # Calibration points are *measured* feature positions paired with reference
+    # wavelengths. The best line only seeds the matching; points synthesised on it
+    # would erase the dispersion's non-linearity (grating + lens) before any fit.
+    cal_points = _match_measured_to_reference(px, md, rw, rd, best_m, best_c)
     cal_points = _filter_non_crossing(_dedupe_cal_points(sorted(cal_points, key=lambda x: x[0])))
     if len(cal_points) < 3:
         cal_points = [
