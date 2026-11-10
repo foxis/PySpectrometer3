@@ -189,7 +189,8 @@ def _load_spectrum(
     wl_col = 1  # always "Wavelength" or "Wavenumber"
 
     # Figure out what each column beyond Pixel/Wavelength contains
-    known = {"pixel", "wavelength", "wavenumber"}
+    # Transmittance/Absorbance are derived from Measured/Dark/White on save; recomputed, not loaded.
+    known = {"pixel", "wavelength", "wavenumber", "transmittance", "absorbance"}
     intensity_names = {"intensity", "measured"}
     optional_names = {"dark", "white", "sensitivity"}
 

@@ -74,3 +74,37 @@ def test_absorbance_summary_keeps_transmittance_above_one() -> None:
 
     assert float(meta["Absorbance_mean"]) == round(-np.log10(1.05), 4)
     assert float(meta["Fraction_absorbed_mean"]) == -0.05
+
+
+def test_measurement_csv_has_explicit_transmittance_and_absorbance_columns(tmp_path) -> None:
+    """Spreadsheet users get T and A directly, next to the raw columns they come from."""
+    import csv
+
+    mode = MeasurementMode()
+    mode.meas_state.dark_spectrum = DARK.copy()
+    mode.meas_state.white_spectrum = (DARK + LAMP).copy()
+    t_live = mode.process_spectrum(DARK + 0.3 * LAMP, WL)
+
+    saved: dict = {}
+    ctx = _ctx_recording_saves(saved)
+    ctx.last_data = SpectrumData(intensity=t_live, wavelengths=WL)
+    ctx.last_intensity_accumulated = mode._last_measured_pre_correction
+    mode._on_save(ctx)
+
+    path = tmp_path / "m.csv"
+    CSVExporter(output_dir=tmp_path).export(
+        saved["data"],
+        path,
+        dark_intensity=saved["dark_intensity"],
+        white_intensity=saved["white_intensity"],
+        metadata=saved["metadata"],
+        measured_raw_intensity=saved.get("measured_raw_intensity"),
+        extra_columns=[(n, (w, s)) for n, w, s in saved.get("extra_spectra") or []],
+    )
+    with open(path, encoding="utf-8") as f:
+        rows = list(csv.DictReader(line for line in f if not line.startswith("#")))
+    np.testing.assert_allclose([float(r["Transmittance"]) for r in rows], 0.3, atol=1e-5)
+    np.testing.assert_allclose([float(r["Absorbance"]) for r in rows], -np.log10(0.3), atol=1e-4)
+
+    loaded = load_csv(path)
+    assert "Transmittance" not in loaded.extra_columns and "Absorbance" not in loaded.extra_columns

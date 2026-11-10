@@ -31,6 +31,7 @@ from ..export.csv_exporter import build_absorption_metadata, build_markers_peaks
 from ..processing.reference_correction import (
     apply_dark_white_correction,
     subtract_dark,
+    transmittance_and_absorbance,
 )
 from .base import BaseMode, ButtonDefinition, ModeType
 
@@ -277,25 +278,35 @@ class MeasurementMode(BaseMode):
         """Handle save button.
 
         "Measured" is the raw (post-averaging, pre-correction) SPD, next to the Dark
-        and White columns, so a reload recomputes (M − D)/(W − D) exactly once.
+        and White columns, so a reload recomputes (M − D)/(W − D) exactly once. With a
+        white reference, derived Transmittance and Absorbance columns are added for
+        spreadsheet use (the CSV loader ignores them).
         """
         if ctx.last_data is None:
             print("[SAVE] No spectrum data available")
             return
         metadata = self.snapshot_metadata(ctx)
         wl = ctx.last_data.wavelengths
-        extras = self.overlay_export_columns(ctx, wl)
-        extra_spectra = [(name, wl, sp) for name, sp in extras] if extras else None
         measured_pre = getattr(self, "_last_measured_pre_correction", None)
+        measured = measured_pre if measured_pre is not None else ctx.last_raw_intensity
+        extra_spectra = [(name, wl, sp) for name, sp in self.overlay_export_columns(ctx, wl)]
+        white = self.meas_state.white_spectrum
+        if white is not None and measured is not None:
+            dark = self.meas_state.dark_spectrum if self.meas_state.subtract_dark else None
+            t, a, _ = transmittance_and_absorbance(measured, dark, white)
+            n = min(len(wl), len(t))
+            extra_spectra = [
+                ("Transmittance", wl[:n], t[:n]),
+                ("Absorbance", wl[:n], a[:n]),
+                *extra_spectra,
+            ]
         ctx.save_snapshot(
             ctx.last_data,
             dark_intensity=self.meas_state.dark_spectrum,
-            white_intensity=self.meas_state.white_spectrum,
+            white_intensity=white,
             metadata=metadata,
-            extra_spectra=extra_spectra,
-            measured_raw_intensity=(
-                measured_pre if measured_pre is not None else ctx.last_raw_intensity
-            ),
+            extra_spectra=extra_spectra or None,
+            measured_raw_intensity=measured,
         )
 
     def _on_export_vector(self, ctx: ModeContext) -> None:
