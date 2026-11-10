@@ -122,6 +122,11 @@ class Calibration:
         return self._result
 
     @property
+    def calibrated_pixel_range(self) -> tuple[int, int]:
+        """Pixels spanned by the calibration lines; outside this the axis is extrapolated."""
+        return int(min(self._cal_pixels)), int(max(self._cal_pixels))
+
+    @property
     def graticule(self) -> GraticuleData:
         """Get graticule data for display."""
         if self._graticule is None:
@@ -369,6 +374,14 @@ class Calibration:
                 interp_wl = self._fallback_interp(px, wl, method)
 
         wavelength_data = np.round(interp_wl, 6).astype(np.float64)
+        p_lo = max(0, int(px.min()))
+        p_hi = min(self.width - 1, int(px.max()))
+        if p_lo > 0 or p_hi < self.width - 1:
+            print(
+                f"Calibration lines cover px {p_lo}-{p_hi} "
+                f"({wavelength_data[p_lo]:.1f}-{wavelength_data[p_hi]:.1f} nm); "
+                f"the rest of 0-{self.width - 1} is extrapolated."
+            )
         order = 0 if has_errors else 3
 
         pixel_grid = np.arange(self.width, dtype=np.float64)
@@ -414,29 +427,13 @@ class Calibration:
             return np.zeros(self.width), "pchip" if _SCIPY_AVAILABLE else "linear"
 
         full_wl = 1.0 / np.sqrt(pred_inv) * 1000.0  # µm⁻¹ → nm
-        d = np.diff(full_wl)
-        tol = getattr(
-            self._config.calibration, "monotonicity_threshold_nm", 0.001
-        )
-        inc_ok = np.all(d > -tol)
-        dec_ok = np.all(d < tol)
-        if not (inc_ok or dec_ok):
-            # Determine intended direction from majority of steps, then find
-            # only the actual violation for that direction.
-            if float(np.median(d)) >= 0:
-                direction, bad = "increasing", d <= -tol
-                limit = f"-{tol}"
-            else:
-                direction, bad = "decreasing", d >= tol
-                limit = f"+{tol}"
-            idx = int(np.where(bad)[0][0])  # first actual violation
-            wl_a = float(full_wl[idx])
-            wl_b = float(full_wl[idx + 1])
-            diff_val = float(d[idx])
+        bad = _first_monotonicity_violation(full_wl)
+        if bad is not None:
             print(
-                f"Cauchy fit monotonicity failed at pixel {idx}->{idx + 1}: "
-                f"wl={wl_a:.3f} nm -> {wl_b:.3f} nm, diff={diff_val:.4f} nm "
-                f"(limit {limit} nm for {direction}); falling back to linear."
+                f"Cauchy fit is not strictly monotonic at pixel {bad}->{bad + 1}: "
+                f"wl={float(full_wl[bad]):.3f} nm -> {float(full_wl[bad + 1]):.3f} nm "
+                "(steps must keep one sign and stay > 1/4 of the median step); "
+                "falling back to interpolation."
             )
             return np.zeros(self.width), "pchip" if _SCIPY_AVAILABLE else "linear"
 
@@ -522,6 +519,23 @@ def _validate_cal_points(pixels: list[int], wavelengths: list[float]) -> str | N
     if wl_range < _MIN_CAL_RANGE_NM:
         return f"Calibration range too narrow: {wl_range:.1f} nm (need {_MIN_CAL_RANGE_NM:.0f}+ nm)."
     return None
+
+
+def _first_monotonicity_violation(values: np.ndarray) -> int | None:
+    """Index of the first step that breaks strict monotonicity, else None.
+
+    Every step must have the sign of the median step and exceed a quarter of the
+    median step's size: a fixed nm tolerance either passes a turning axis (when it
+    exceeds the dispersion) or fails real data (when it is tiny).
+    """
+    d = np.diff(np.asarray(values, dtype=np.float64))
+    if d.size == 0:
+        return None
+    median = float(np.median(d))
+    if median == 0.0:
+        return 0
+    bad = np.flatnonzero(d * np.sign(median) <= 0.25 * abs(median))
+    return int(bad[0]) if bad.size else None
 
 
 def _closest_index_stable(x_values: np.ndarray, target: float) -> int:
