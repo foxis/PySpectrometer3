@@ -16,7 +16,6 @@ _IS_WINDOWS = platform.system() == "Windows"
 # Exposure log2(seconds) range accepted by DSHOW/MSMF on Windows.
 _EXP_LOG2_MIN = -13
 _EXP_LOG2_MAX = -1
-_EXP_LOG2_DEFAULT = -5  # ~31 ms — reasonable starting point
 
 # Backends drop frames after exposure changes; retry before giving up.
 _READ_RETRIES = 5
@@ -62,6 +61,26 @@ def _backend_name(backend: int) -> str:
 def _us_to_log2(us: int) -> int:
     """Convert microseconds to log2(seconds) clamped to OpenCV range."""
     return max(_EXP_LOG2_MIN, min(_EXP_LOG2_MAX, round(math.log2(us / 1_000_000.0))))
+
+
+def _exposure_control_value(backend: int, exposure_us: int) -> float | None:
+    """``CAP_PROP_EXPOSURE`` value in the active backend's units; None if it has no control.
+
+    DSHOW/MSMF take log2(seconds); V4L2 takes ``exposure_absolute`` in 100 µs units
+    [needs the rig per camera]; AVFoundation, GStreamer and FFMPEG are left alone.
+    """
+    if backend in (cv2.CAP_DSHOW, cv2.CAP_MSMF):
+        return float(_us_to_log2(exposure_us))
+    if backend == cv2.CAP_V4L2:
+        return float(max(1, round(exposure_us / 100)))
+    return None
+
+
+def _exposure_us_from_control(backend: int, value: float) -> int:
+    """Exposure (µs) that a control value from ``_exposure_control_value`` stands for."""
+    if backend in (cv2.CAP_DSHOW, cv2.CAP_MSMF):
+        return int(round(2.0**value * 1_000_000))
+    return int(round(value * 100))
 
 
 def list_cameras(max_index: int = 10) -> list[tuple[int, str]]:
@@ -139,7 +158,11 @@ class Capture(CameraInterface):
         self._exposure = max(100, value)
         if self._cap is None or self._is_stream:
             return
-        self._defer_set(cv2.CAP_PROP_EXPOSURE, _us_to_log2(self._exposure))
+        control = _exposure_control_value(self._backend, self._exposure)
+        if control is None:
+            return
+        self._exposure = _exposure_us_from_control(self._backend, control)
+        self._defer_set(cv2.CAP_PROP_EXPOSURE, control)
 
     @property
     def is_running(self) -> bool:
@@ -234,10 +257,20 @@ class Capture(CameraInterface):
         self._cap.set(cv2.CAP_PROP_CONVERT_RGB, 0)
 
     def _set_initial_exposure(self) -> None:
-        """Set a reasonable exposure before draining so first frames are not black."""
+        """Put the camera in manual exposure at the reported value before draining.
+
+        The value is sent in the backend's units and ``exposure`` is set to what it
+        stands for, so the reported exposure is the one requested from the driver.
+        """
         if self._is_stream:
             return
-        self._cap.set(cv2.CAP_PROP_EXPOSURE, _EXP_LOG2_DEFAULT)
+        control = _exposure_control_value(self._backend, self._exposure)
+        if control is None:
+            print(f"  Exposure control: not available on {_backend_name(self._backend)}")
+            return
+        self._activate_manual_exposure()
+        self._cap.set(cv2.CAP_PROP_EXPOSURE, control)
+        self._exposure = _exposure_us_from_control(self._backend, control)
 
     def _drain_buffers(self) -> None:
         """Give camera time to initialise and flush stale frames."""
@@ -281,8 +314,8 @@ class Capture(CameraInterface):
         self._cap.set(cv2.CAP_PROP_GAIN, test_val)
         readback = self._cap.get(cv2.CAP_PROP_GAIN)
         self._gain_supported = abs(readback - test_val) < 2
-        if self._gain_supported:
-            self._cap.set(cv2.CAP_PROP_GAIN, gain)
+        # Apply the configured gain (what the UI and CSV report), not the camera's own.
+        self._cap.set(cv2.CAP_PROP_GAIN, self._gain if self._gain_supported else gain)
         print(f"  Gain control: {'OK' if self._gain_supported else 'NO'}")
 
     # ── Deferred cap property changes ────────────────────────────────
@@ -398,8 +431,13 @@ class Capture(CameraInterface):
         return out
 
     def _read_valid_frame(self) -> np.ndarray | None:
-        """Read a frame, skipping black frames from long-exposure buffer gaps."""
+        """Read a frame, skipping black frames from long-exposure buffer gaps.
+
+        If every retry is black, the scene is dark (lens cap, dark reference):
+        that last frame is returned, since it is data.
+        """
         delay = max(_READ_RETRY_DELAY, self._exposure / 1_000_000.0 * 1.5)
+        last_black: np.ndarray | None = None
         for _ in range(_READ_RETRIES):
             ret, frame = self._cap.read()
             if not ret or frame is None or frame.size == 0:
@@ -407,5 +445,6 @@ class Capture(CameraInterface):
                 continue
             if float(np.mean(frame)) >= _BLACK_FRAME_THRESHOLD:
                 return frame
+            last_black = frame
             time.sleep(delay)
-        return None
+        return last_black
