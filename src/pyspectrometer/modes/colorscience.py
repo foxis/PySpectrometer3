@@ -336,7 +336,7 @@ class ColorScienceMode(BaseMode):
         if self.color_state.show_raw_overlay:
             from .overlay_utils import build_raw_overlays
 
-            measured = ctx.last_intensity_accumulated or ctx.last_raw_intensity
+            measured = self._get_raw(ctx)
             ctx.display.set_raw_overlays(
                 build_raw_overlays(
                     measured,

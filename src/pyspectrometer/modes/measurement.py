@@ -545,7 +545,7 @@ class MeasurementMode(BaseMode):
         """Build list of (intensity 0-1, BGR) for dark, white, measured (unmodified)."""
         from .overlay_utils import build_raw_overlays
 
-        measured = ctx.last_intensity_accumulated or ctx.last_raw_intensity
+        measured = self._get_raw(ctx)
         return build_raw_overlays(
             measured,
             self.meas_state.dark_spectrum,
