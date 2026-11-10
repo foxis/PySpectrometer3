@@ -460,27 +460,18 @@ class BaseMode(ABC):
         self.state.accumulated_intensity = None
         return True
 
-    def accumulate_spectrum(
-        self,
-        intensity: np.ndarray,
-        dark: np.ndarray | None = None,
-    ) -> np.ndarray:
-        """Accumulate spectrum intensity.
+    def accumulate_spectrum(self, intensity: np.ndarray) -> np.ndarray:
+        """Add a frame to the running sum and return the **per-frame mean**.
 
-        Avg: running mean (``sum / N``).
-        Acc: raw running sum — display and references handle normalization.
-
-        For Acc mode, *dark* is subtracted per-frame **before** adding to the
-        sum.  For Avg the subtraction is mathematically equivalent before or
-        after, so dark is left to the caller.
+        Avg and Acc both return ``sum / N``, so references, ratios and saved
+        "measured" values are always in single-frame units, whatever N was when
+        each one was captured. Acc differs only on screen: emissive traces are
+        shown as ``N × (mean − dark)`` (see ``acc_display_scale``).
         """
         if self.state.integration_mode == "none":
             return intensity
 
         frame = intensity.astype(np.float64)
-        if self.state.integration_mode == "acc" and dark is not None:
-            frame = np.maximum(frame - np.asarray(dark, dtype=np.float64), 0)
-
         if self.state.accumulated_intensity is None:
             self.state.accumulated_intensity = frame
             self.state.accumulated_frames = 1
@@ -488,16 +479,22 @@ class BaseMode(ABC):
             self.state.accumulated_intensity = self.state.accumulated_intensity + frame
             self.state.accumulated_frames += 1
 
-        acc = self.state.accumulated_intensity
-        if self.state.integration_mode == "avg":
-            return (acc / self.state.accumulated_frames).astype(np.float32)
-        return acc.astype(np.float32)
+        return (self.state.accumulated_intensity / self.state.accumulated_frames).astype(
+            np.float32
+        )
+
+    @property
+    def acc_display_scale(self) -> float:
+        """Factor for showing an accumulated emissive trace: N in Acc mode, else 1."""
+        if self.state.integration_mode == "acc" and self.state.accumulated_frames > 0:
+            return float(self.state.accumulated_frames)
+        return 1.0
 
     def _get_raw(self, ctx: "ModeContext") -> np.ndarray | None:
         """Spectrum value suitable for dark/white reference capture.
 
-        Returns the post-accumulation, pre-correction value.  For Acc mode
-        this is the raw sum (same scale as the live signal).
+        Returns the post-accumulation, pre-correction value: the per-frame mean
+        in Avg and Acc, so references taken in any mode share one scale.
         """
         if ctx.last_intensity_accumulated is not None:
             return ctx.last_intensity_accumulated

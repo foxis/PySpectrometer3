@@ -201,7 +201,8 @@ class Spectrometer:
             self._calibration_mode is not None
             and not self._ctx.frozen_spectrum
         ):
-            intensity = self._calibration_mode.accumulate_spectrum(intensity)
+            cal = self._calibration_mode
+            intensity = cal.accumulate_spectrum(intensity) * cal.acc_display_scale
             self._ctx.last_intensity_accumulated = intensity.copy()
         else:
             self._ctx.last_raw_intensity = intensity.copy()

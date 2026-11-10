@@ -622,7 +622,7 @@ class CalibrationMode(BaseMode):
             return self.cal_state.frozen_intensity
 
         if self.state.integration_mode != "none":
-            intensity = self.accumulate_spectrum(intensity)
+            intensity = self.accumulate_spectrum(intensity) * self.acc_display_scale
 
         # Store for freeze
         self.cal_state.frozen_intensity = intensity.copy()

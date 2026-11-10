@@ -92,3 +92,44 @@ def test_normalisation_still_scales_emissive_traces() -> None:
     mode = _measurement_with_refs(None)
     out = _normalized_by_pipeline(mode, 0.3 * LAMP, "max")
     assert float(np.max(out)) == 1.0
+
+
+def _acc_capture(mode, frame: np.ndarray, n: int) -> np.ndarray:
+    """Restart accumulation, feed *n* identical frames, return the last output."""
+    if mode.state.integration_mode == "acc":
+        mode.toggle_accumulation()
+    mode.toggle_accumulation()
+    out = None
+    for _ in range(n):
+        out = mode.process_spectrum(frame, WL)
+    return out
+
+
+def test_acc_mode_ratio_is_independent_of_frame_counts() -> None:
+    """References and sample accumulated over different N must still give the true T."""
+    mode = _measurement_with_refs(None)
+    mode.meas_state.dark_spectrum = None
+    _acc_capture(mode, DARK, 5)
+    mode.meas_state.dark_spectrum = mode._last_measured_pre_correction.copy()
+    _acc_capture(mode, DARK + LAMP, 3)
+    mode.meas_state.white_spectrum = mode._last_measured_pre_correction.copy()
+
+    t = _acc_capture(mode, DARK + 0.25 * LAMP, 7)
+
+    np.testing.assert_allclose(t, 0.25, atol=1e-6)
+
+
+def test_acc_mode_emissive_display_is_dark_subtracted_sum() -> None:
+    """Acc keeps its purpose for weak emissive signals: N × (S − D) on screen."""
+    mode = _measurement_with_refs(None)
+    out = _acc_capture(mode, DARK + 0.05 * LAMP, 6)
+    np.testing.assert_allclose(out, 6 * 0.05 * LAMP, rtol=1e-5)
+
+
+def test_raman_acc_sum_is_not_clipped_at_one() -> None:
+    from ..modes.raman import RamanMode
+
+    mode = RamanMode()
+    mode.raman_state.dark_spectrum = DARK.copy()
+    out = _acc_capture(mode, DARK + 0.5 * LAMP, 4)
+    np.testing.assert_allclose(out, 4 * 0.5 * LAMP, rtol=1e-5)

@@ -36,7 +36,6 @@ from ..core.mode_context import ModeContext
 from ..export.csv_exporter import build_markers_peaks_metadata
 from ..processing.reference_correction import (
     apply_dark_white_correction,
-    apply_white_correction,
     subtract_dark,
 )
 from .base import BaseMode, ButtonDefinition, ModeType
@@ -235,19 +234,21 @@ class ColorScienceMode(BaseMode):
         intensity: np.ndarray,
         wavelengths: np.ndarray,
     ) -> np.ndarray:
-        """Apply mode-specific correction. When overlay on: only dark subtract + scale to 0-1."""
+        """Apply mode-specific correction. When overlay on: only dark subtract + scale to 0-1.
+
+        Accumulated frames enter as a per-frame mean (one scale for dark, white and
+        sample); without a white reference Acc shows ``N × (mean − dark)``.
+        """
         result = intensity.astype(np.float64)
         dark = self.color_state.dark_spectrum
         white = self.color_state.white_spectrum
 
         if self.state.integration_mode != "none":
-            result = self.accumulate_spectrum(result, dark=dark)
+            result = self.accumulate_spectrum(result)
         self._last_measured_pre_correction = result.copy()
 
-        is_acc = self.state.integration_mode == "acc"
-
         if self.color_state.show_raw_overlay:
-            if not is_acc and dark is not None:
+            if dark is not None:
                 result = subtract_dark(result, dark).astype(np.float64)
             m = float(np.max(result)) if result.size else 1.0
             m = max(m, 1e-10)
@@ -256,22 +257,24 @@ class ColorScienceMode(BaseMode):
         mtype = self.color_state.measurement_type
 
         if mtype == ColorMeasurementType.ILLUMINATION:
-            return self._correct_illumination(result, dark, white, is_acc)
+            corrected = self._correct_illumination(result, dark, white)
+        elif mtype in (ColorMeasurementType.REFLECTANCE, ColorMeasurementType.TRANSMITTANCE):
+            corrected = self._correct_reflectance(result, dark, white)
+        else:
+            corrected = np.clip(result.astype(np.float32), 0, 1)
 
-        if mtype in (ColorMeasurementType.REFLECTANCE, ColorMeasurementType.TRANSMITTANCE):
-            return self._correct_reflectance(result, dark, white, is_acc)
-
-        return np.clip(result.astype(np.float32), 0, 1)
+        if white is None:
+            corrected = corrected * self.acc_display_scale
+        return corrected.astype(np.float32)
 
     def _correct_illumination(
         self,
         result: np.ndarray,
         dark: np.ndarray | None,
         white: np.ndarray | None,
-        is_acc: bool,
     ) -> np.ndarray:
         """Illumination: dark subtract + scale by max(white - dark) (scalar)."""
-        if not is_acc and dark is not None:
+        if dark is not None:
             result = subtract_dark(result, dark).astype(np.float64)
         if white is not None:
             white_arr = np.asarray(white, dtype=np.float64)
@@ -287,12 +290,10 @@ class ColorScienceMode(BaseMode):
         result: np.ndarray,
         dark: np.ndarray | None,
         white: np.ndarray | None,
-        is_acc: bool,
     ) -> np.ndarray:
         """Reflectance/transmittance: (S-D)/(W-D), optional absorption."""
-        if is_acc:
-            if white is not None:
-                result = apply_white_correction(result, white, dark)
+        if white is None and dark is not None:
+            result = subtract_dark(result, dark)
         else:
             result = apply_dark_white_correction(result, dark, white)
 

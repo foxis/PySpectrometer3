@@ -17,7 +17,7 @@ from ..core.mode_context import ModeContext
 from ..core.spectrum import SpectrumData
 from ..export.csv_exporter import build_markers_peaks_metadata
 from ..processing.raman import wavelengths_to_wavenumbers
-from ..processing.reference_correction import apply_dark_white_correction
+from ..processing.reference_correction import apply_dark_white_correction, subtract_dark
 from ..utils.graph_scale import scale_intensity_to_graph
 from .base import BaseMode, ButtonDefinition, ModeType
 
@@ -210,16 +210,22 @@ class RamanMode(BaseMode):
         intensity: np.ndarray,
         wavelengths: np.ndarray,
     ) -> np.ndarray:
-        """Apply dark subtraction and averaging."""
+        """Apply dark subtraction and averaging.
+
+        Accumulated frames enter as a per-frame mean; Acc shows ``N × (mean − dark)``
+        unclipped, so a long accumulation does not flatten at 1.
+        """
         result = intensity.astype(np.float64)
         dark = self.raman_state.dark_spectrum
 
         if self.state.integration_mode != "none":
-            result = self.accumulate_spectrum(result, dark=dark)
+            result = self.accumulate_spectrum(result)
         self._last_measured_pre_correction = result.copy()
 
         if self.state.integration_mode == "acc":
-            return np.clip(result, 0, 1).astype(np.float32)
+            if dark is not None:
+                result = subtract_dark(result, dark)
+            return (result * self.acc_display_scale).astype(np.float32)
 
         return apply_dark_white_correction(result, dark, None)
 

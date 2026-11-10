@@ -30,7 +30,7 @@ from ..export.csv_exporter import _slugify as export_slugify
 from ..export.csv_exporter import build_absorption_metadata, build_markers_peaks_metadata
 from ..processing.reference_correction import (
     apply_dark_white_correction,
-    apply_white_correction,
+    subtract_dark,
 )
 from .base import BaseMode, ButtonDefinition, ModeType
 
@@ -492,22 +492,25 @@ class MeasurementMode(BaseMode):
     ) -> np.ndarray:
         """Process spectrum with dark/white correction (and optional absorption view).
 
-        Returns 0-1 normalized intensity for pipeline consistency.
+        Accumulated frames enter as a per-frame mean, so dark, white and sample
+        share one scale whatever N each was captured with. Without a white
+        reference, Acc shows ``N × (mean − dark)`` to bring up weak signals.
         """
         result = intensity.astype(np.float64)
         dark = self.meas_state.dark_spectrum if self.meas_state.subtract_dark else None
         white = self.meas_state.white_spectrum
 
         if self.state.integration_mode != "none":
-            result = self.accumulate_spectrum(result, dark=dark)
+            result = self.accumulate_spectrum(result)
 
         self._last_measured_pre_correction = result.copy()
 
-        if self.state.integration_mode == "acc":
-            if white is not None:
-                result = apply_white_correction(result, white, dark)
-        else:
-            result = apply_dark_white_correction(result, dark, white)
+        if white is None and self.state.integration_mode == "acc":
+            if dark is not None:
+                result = subtract_dark(result, dark)
+            return (result * self.acc_display_scale).astype(np.float32)
+
+        result = apply_dark_white_correction(result, dark, white)
 
         if self.meas_state.show_absorption and white is not None:
             transmission = np.maximum(result, 1e-10)
