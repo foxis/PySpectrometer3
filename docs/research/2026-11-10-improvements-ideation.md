@@ -6,7 +6,7 @@ Brief: `~/projects-mb/_docs/roster/tasks/SPEC-2-ideation.md` (objective O-008). 
 
 **Labels:** observed (read in the SPEC-1 docs or code), reported (a primary source says so), inferred, `#verify`.
 
-**Network (read-only):** 6 web searches (Hg lines, NIST stray-light method, CIEDE2000 notes, CIE 15 / ASTM E308, and two earlier owner-post context searches by SPEC-1 not repeated) and 2 page reads:
+**Network (read-only):** 4 web searches (NIST Hg lines, the NIST stray-light method, CIEDE2000 implementation notes, CIE 15 / ASTM E308) and 2 page reads:
 - NIST Handbook "Strong Lines of Mercury" (`physics.nist.gov/PhysRefData/Handbook/Tables/mercurytable2.htm`);
 - the PubMed abstract of Zong et al. 2006 (stray-light correction).
 
