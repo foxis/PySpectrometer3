@@ -1,4 +1,4 @@
-"""Public calibration API: SPD-based peak/dip matching → Cauchy fit.
+"""Public calibration API: SPD-based peak/dip matching → dispersion fit.
 
 This module exposes only the current “winning” strategy:
 
@@ -7,8 +7,8 @@ This module exposes only the current “winning” strategy:
   - score helpers for analysis/visualisation
 """
 
-from .cauchy_fit import fit_cal_points
 from .detect_peaks import get_reference_peaks
+from .dispersion import fit_cal_points, fit_dispersion
 from .extremum import extract, from_known_lines
 from .hough_matching import (
     PeakDipResult,
@@ -30,5 +30,6 @@ __all__ = [
     "from_known_lines",
     "get_reference_peaks",
     "fit_cal_points",
+    "fit_dispersion",
 ]
 

@@ -6,15 +6,10 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from ..processing.calibration.dispersion import MODEL_LABELS, fit_dispersion
+
 if TYPE_CHECKING:
     from ..config import Config, SensitivityConfig
-
-try:
-    from scipy.interpolate import PchipInterpolator
-
-    _SCIPY_AVAILABLE = True
-except ImportError:
-    _SCIPY_AVAILABLE = False
 
 
 @dataclass
@@ -28,6 +23,7 @@ class CalibrationResult:
     rotation_angle: float = 0.0
     spectrum_y_center: int = 0
     perpendicular_width: int = 20
+    method: str = ""
 
     @property
     def is_accurate(self) -> bool:
@@ -46,7 +42,7 @@ class CalibrationResult:
         """Human-readable calibration detail."""
         if self.order == 0:
             return "Perform Calibration!"
-        return "Cauchy (prism)"
+        return MODEL_LABELS.get(self.method, self.method)
 
 
 @dataclass
@@ -361,27 +357,17 @@ class Calibration:
         wavelengths: list[float],
         has_errors: bool,
     ) -> CalibrationResult:
-        """Compute wavelength calibration using prism dispersion model.
+        """Compute the wavelength axis with the configured model (``[calibration].fit_model``).
 
-        Tries Cauchy-inverse fit first (1/λ² = poly(pixel)), physics-motivated for
-        prism spectrometers and strictly monotonic. Falls back to PCHIP or linear
-        if Cauchy fails (non-positive fit, non-monotonic, or <3 points).
+        ``poly2`` (centred quadratic, grating, default) or ``cauchy`` (inverse Cauchy,
+        prism); PCHIP or linear when the fit is not strictly monotonic or points are few.
         """
-        # Sort by pixel
         sorted_pairs = sorted(zip(pixels, wavelengths), key=lambda p: p[0])
         px = np.array([p[0] for p in sorted_pairs], dtype=np.float64)
         wl = np.array([p[1] for p in sorted_pairs], dtype=np.float64)
 
-        # Reject only if cal data has plateaus or reverses (allow strictly increasing or decreasing)
-        diff_wl = np.diff(wl)
-        if len(px) >= 2 and (np.any(diff_wl == 0) or (np.any(diff_wl > 0) and np.any(diff_wl < 0))):
-            print("Cal points not strictly monotonic; using linear interpolation.")
-            interp_wl = np.interp(np.arange(self.width), px, wl)
-            method = "linear"
-        else:
-            interp_wl, method = self._try_cauchy_fit(px, wl)
-            if method != "cauchy":
-                interp_wl = self._fallback_interp(px, wl, method)
+        interp_wl, method = fit_dispersion(px, wl, self.width, self._config.calibration.fit_model)
+        print(f"Wavelength fit: {MODEL_LABELS[method]} over {len(px)} points")
 
         wavelength_data = np.round(interp_wl, 6).astype(np.float64)
         p_lo = max(0, int(px.min()))
@@ -392,7 +378,7 @@ class Calibration:
                 f"({wavelength_data[p_lo]:.1f}-{wavelength_data[p_hi]:.1f} nm); "
                 f"the rest of 0-{self.width - 1} is extrapolated."
             )
-        order = 0 if has_errors else 3
+        order = 0 if has_errors else (2 if method in ("poly2", "cauchy") else 1)
 
         pixel_grid = np.arange(self.width, dtype=np.float64)
         predicted = np.interp(px, pixel_grid, wavelength_data)
@@ -408,81 +394,8 @@ class Calibration:
             rotation_angle=self._rotation_angle,
             spectrum_y_center=self._spectrum_y_center,
             perpendicular_width=self._perpendicular_width,
+            method=method,
         )
-
-    def _try_cauchy_fit(self, px: np.ndarray, wl: np.ndarray) -> tuple[np.ndarray, str]:
-        """Try Cauchy-inverse fit: 1/λ² = poly(pixel) → λ = 1/√poly.
-
-        Evaluates the polynomial over the full pixel range [0, width-1] so
-        wavelength mapping covers the entire sensor.
-        """
-        if len(px) < 3:
-            return np.zeros(self.width), "linear"
-
-        # 1/λ² in µm⁻² for numerical stability (nm→µm)
-        inv_wl_sq = 1.0 / ((wl * 1e-3) ** 2)
-        deg = min(2, len(px) - 1)
-        try:
-            coeffs = np.polyfit(px, inv_wl_sq, deg)
-            poly = np.poly1d(coeffs)
-        except np.linalg.LinAlgError:
-            return np.zeros(self.width), "linear"
-
-        # Evaluate polynomial over full pixel range
-        pixel_grid = np.arange(self.width, dtype=np.float64)
-        pred_inv = poly(pixel_grid)
-        eps = 1e-12
-        if np.any(pred_inv <= eps):
-            print("Cauchy fit produced non-positive values; falling back to linear.")
-            return np.zeros(self.width), "pchip" if _SCIPY_AVAILABLE else "linear"
-
-        full_wl = 1.0 / np.sqrt(pred_inv) * 1000.0  # µm⁻¹ → nm
-        bad = _first_monotonicity_violation(full_wl)
-        if bad is not None:
-            print(
-                f"Cauchy fit is not strictly monotonic at pixel {bad}->{bad + 1}: "
-                f"wl={float(full_wl[bad]):.3f} nm -> {float(full_wl[bad + 1]):.3f} nm "
-                "(steps must keep one sign and stay > 1/4 of the median step); "
-                "falling back to interpolation."
-            )
-            return np.zeros(self.width), "pchip" if _SCIPY_AVAILABLE else "linear"
-
-        print("Calculating Cauchy-inverse fit (prism dispersion) over full pixel range...")
-        return full_wl, "cauchy"
-
-    def _fallback_interp(self, px: np.ndarray, wl: np.ndarray, method: str) -> np.ndarray:
-        """Fallback interpolation when Cauchy fails.
-
-        Uses linear interpolation within cal range and linear EXTRAPOLATION
-        (extending slope) outside, so wavelengths span full sensor (e.g. 380–750 nm)
-        rather than being capped to the source spectrum range.
-        """
-        if method == "pchip" and _SCIPY_AVAILABLE and len(px) >= 3:
-            print("Using PCHIP interpolation (strictly monotonic)...")
-            p_min, p_max = float(px.min()), float(px.max())
-            interp = PchipInterpolator(px, wl, extrapolate=False)
-            out = self._linear_interp_extrap(px, wl)
-            pixel_grid = np.arange(self.width, dtype=np.float64)
-            mask = (pixel_grid >= p_min) & (pixel_grid <= p_max)
-            out[mask] = interp(pixel_grid[mask])
-            d = np.diff(out)
-            if np.all(d > 0) or np.all(d < 0):
-                return out
-        print("Using linear interpolation with slope extrapolation (full sensor range)...")
-        return self._linear_interp_extrap(px, wl)
-
-    def _linear_interp_extrap(self, px: np.ndarray, wl: np.ndarray) -> np.ndarray:
-        """Linear interpolation within range, linear extrapolation (extend slope) outside."""
-        pixel_grid = np.arange(self.width, dtype=np.float64)
-        out = np.interp(pixel_grid, px, wl)
-        p_min, p_max = float(px.min()), float(px.max())
-        slope_lo = (wl[1] - wl[0]) / (px[1] - px[0]) if px[1] != px[0] else 0.0
-        slope_hi = (wl[-1] - wl[-2]) / (px[-1] - px[-2]) if px[-1] != px[-2] else 0.0
-        mask_lo = pixel_grid < p_min
-        mask_hi = pixel_grid > p_max
-        out[mask_lo] = wl[0] + (pixel_grid[mask_lo] - px[0]) * slope_lo
-        out[mask_hi] = wl[-1] + (pixel_grid[mask_hi] - px[-1]) * slope_hi
-        return out
 
     def _generate_graticule(self) -> GraticuleData:
         """Generate graticule data for wavelength markers.
@@ -529,23 +442,6 @@ def _validate_cal_points(pixels: list[int], wavelengths: list[float]) -> str | N
     if wl_range < _MIN_CAL_RANGE_NM:
         return f"Calibration range too narrow: {wl_range:.1f} nm (need {_MIN_CAL_RANGE_NM:.0f}+ nm)."
     return None
-
-
-def _first_monotonicity_violation(values: np.ndarray) -> int | None:
-    """Index of the first step that breaks strict monotonicity, else None.
-
-    Every step must have the sign of the median step and exceed a quarter of the
-    median step's size: a fixed nm tolerance either passes a turning axis (when it
-    exceeds the dispersion) or fails real data (when it is tiny).
-    """
-    d = np.diff(np.asarray(values, dtype=np.float64))
-    if d.size == 0:
-        return None
-    median = float(np.median(d))
-    if median == 0.0:
-        return 0
-    bad = np.flatnonzero(d * np.sign(median) <= 0.25 * abs(median))
-    return int(bad[0]) if bad.size else None
 
 
 def _closest_index_stable(x_values: np.ndarray, target: float) -> int:

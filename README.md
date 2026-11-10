@@ -44,9 +44,9 @@ Most of it is vibe coded — built iteratively with a focus on “does it work?�
 
 ### Calibration
 
-- **4-point minimum** — 3rd order polynomial for accurate wavelength mapping
+- **Fit model** — `[calibration].fit_model` in the config: `poly2` (default; centred quadratic, right for a grating) or `cauchy` (inverse Cauchy, for a prism). Needs 4+ points; an axis that is not strictly monotonic over the whole sensor falls back to PCHIP inside the points and linear outside. The calibration status shows the model actually used.
 - **Reference sources** — Fluorescent (FL12), Mercury (Hg), white LEDs, CIE D65, **CIE Illuminant A** (tungsten, 2856 K — see below)
-- **Auto-calibrate** — Match detected peaks to reference lines; save/load calibration
+- **Auto-calibrate** — Match measured peak positions to reference features (the fit uses measured positions, not points synthesised on a line); save/load calibration
 
 ### Spectral sensitivity correction
 

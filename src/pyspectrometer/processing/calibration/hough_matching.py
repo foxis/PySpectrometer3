@@ -1,7 +1,8 @@
 """SPD-based peak/dip calibration: 2-anchor RANSAC, no emission line database.
 
 calibrate_spectrum_anchors derives λ = m·pixel + c from same-type feature pairs,
-scores on all features via coverage-aware _best_match_score, refines with Cauchy.
+scores on all features via coverage-aware _best_match_score, then pairs measured features
+with reference wavelengths; the dispersion fit (dispersion.fit_cal_points) scores the result.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.optimize import minimize
 
-from .cauchy_fit import fit_cal_points
+from .dispersion import fit_cal_points
 
 
 def _dedupe_cal_points(cal_points: list[tuple[int, float]]) -> list[tuple[int, float]]:
@@ -443,13 +444,13 @@ def calibrate_spectrum_anchors(
     coeffs = np.polyfit(px_fit, wl_fit, 1)
     m_fit, c_fit = float(coeffs[0]), float(coeffs[1])
     wl_lin2 = m_fit * px_arr + c_fit
-    wl_cauchy = fit_cal_points(cal_points, n_pixels)
+    wl_model = fit_cal_points(cal_points, n_pixels)
 
     sc_lin = _best_match_score(px, md, mi_n, rw, rd, ri_n, wl_lin2, sigma_nm=4.0, sigma_int=sigma_int)
-    sc_cau = _best_match_score(px, md, mi_n, rw, rd, ri_n, wl_cauchy, sigma_nm=4.0, sigma_int=sigma_int)
-    wavelengths = wl_cauchy if sc_cau >= sc_lin else wl_lin2
-    m_final = m_fit if sc_cau < sc_lin else (float(wl_cauchy[-1]) - float(wl_cauchy[0])) / (n_pixels - 1)
-    c_final = c_fit if sc_cau < sc_lin else float(wl_cauchy[0])
+    sc_mod = _best_match_score(px, md, mi_n, rw, rd, ri_n, wl_model, sigma_nm=4.0, sigma_int=sigma_int)
+    wavelengths = wl_model if sc_mod >= sc_lin else wl_lin2
+    m_final = m_fit if sc_mod < sc_lin else (float(wl_model[-1]) - float(wl_model[0])) / (n_pixels - 1)
+    c_final = c_fit if sc_mod < sc_lin else float(wl_model[0])
 
     soft_tol = (float(wavelengths[-1]) - float(wavelengths[0])) * 0.03
 

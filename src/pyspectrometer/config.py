@@ -213,6 +213,7 @@ def _config_to_dict(config: "Config") -> dict:
             "rotation_angle": config.calibration.rotation_angle,
             "spectrum_y_center": config.calibration.spectrum_y_center,
             "perpendicular_width": config.calibration.perpendicular_width,
+            "fit_model": config.calibration.fit_model,
             "default_pixels": list(config.calibration.default_pixels),
             "default_wavelengths": [float(w) for w in config.calibration.default_wavelengths],
         },
@@ -289,6 +290,14 @@ def _apply_config(config: "Config", data: dict) -> None:
             config.calibration.spectrum_y_center = int(cal["spectrum_y_center"])
         if "perpendicular_width" in cal:
             config.calibration.perpendicular_width = int(cal["perpendicular_width"])
+        if "fit_model" in cal:
+            from .processing.calibration.dispersion import FIT_MODELS
+
+            model = str(cal["fit_model"])
+            if model in FIT_MODELS:
+                config.calibration.fit_model = model
+            else:
+                print(f"[config] Unknown calibration fit_model {model!r}; using {FIT_MODELS[0]!r}")
         if "default_pixels" in cal:
             config.calibration.default_pixels = tuple(cal["default_pixels"])
         if "default_wavelengths" in cal:
@@ -449,6 +458,8 @@ class CalibrationConfig:
     rotation_angle: float = 0.0
     spectrum_y_center: int = 0
     perpendicular_width: int = 20
+    # Wavelength fit: "poly2" (centred quadratic, grating) or "cauchy" (inverse Cauchy, prism)
+    fit_model: str = "poly2"
 
     # Defaults when no calibration in config
     default_pixels: tuple[int, ...] = (0, 640, 1280)

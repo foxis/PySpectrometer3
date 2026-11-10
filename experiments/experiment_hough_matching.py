@@ -23,7 +23,6 @@ import matplotlib.pyplot as plt
 
 from pyspectrometer.data.reference_spectra import ReferenceSource, get_reference_spectrum
 from pyspectrometer.processing.calibration.extremum import extract, valid_positions
-from pyspectrometer.processing.calibration.cauchy_fit import fit_cal_points
 from pyspectrometer.processing.calibration.hough_matching import (
     PeakDipResult,
     alignment_score_from_wavelengths,
