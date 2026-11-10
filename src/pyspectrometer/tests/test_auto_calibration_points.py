@@ -82,6 +82,7 @@ _DISPERSIONS = {
     "curved+": lambda x: 395.0 + 0.24 * x + 3.0e-5 * x**2,
     "curved-": lambda x: 380.0 + 0.32 * x - 3.0e-5 * x**2,
     "shifted": lambda x: 390.37 + 0.27 * x + 1.0e-5 * x**2,
+    "cubic": lambda x: 385.0 + 0.30 * x - 2.0e-5 * x**2 + 1.2e-8 * x**3,
 }
 
 
@@ -128,3 +129,70 @@ def test_auto_cal_refuses_a_signal_buried_in_noise(capsys) -> None:
 
     assert calibrate(measured, ref_wl, get_reference_spectrum(ReferenceSource.HG, ref_wl)) == []
     assert "signal too noisy" in capsys.readouterr().out
+
+
+def _axis_error_nm(points: list[tuple[float, float]], truth_wl: np.ndarray) -> float:
+    """Worst error of the production axis (default fit) between the outermost points."""
+    from ..config import Config
+    from ..core.calibration import Calibration
+
+    cal = Calibration(truth_wl.size, Config())
+    assert cal.recalibrate([p for p, _ in points], [w for _, w in points])
+    lo, hi = cal.calibrated_pixel_range
+    return float(np.abs(cal.wavelengths - truth_wl)[lo : hi + 1].max())
+
+
+def _random_cubic_axis(n: int, rng: np.random.Generator) -> np.ndarray:
+    """A dispersion somewhere in 375-755 nm across *n* pixels, with random curvature."""
+    p = np.arange(n, dtype=np.float64)
+    c0 = 380.0 + rng.uniform(-5.0, 5.0)
+    c1 = (750.0 - c0) / (n - 1) * rng.uniform(0.95, 1.05)
+    return c0 + c1 * p + rng.uniform(-5.0, 5.0) * (p / n) ** 2 + rng.uniform(-2.0, 2.0) * (p / n) ** 3
+
+
+def _seen_by_sensor(source: ReferenceSource, truth_wl: np.ndarray, *, response: bool, gamma: bool) -> np.ndarray:
+    """Reference SPD through the dispersion, optionally times a band-limited sensor response
+    (Gaussian, 550 nm centre, 85 nm sigma) and a display gamma of 2.2, peak 1."""
+    wl_fine = np.linspace(300.0, 800.0, 5001)
+    m = np.interp(truth_wl, wl_fine, get_reference_spectrum(source, wl_fine))
+    if response:
+        m = m * np.exp(-0.5 * ((truth_wl - 550.0) / 85.0) ** 2)
+    m = m / m.max()
+    return np.power(np.maximum(m, 1e-10), 1.0 / 2.2) if gamma else m
+
+
+@pytest.mark.parametrize("gamma", [False, True], ids=["linear", "gamma"])
+@pytest.mark.parametrize("response", [False, True], ids=["flat", "band-limited"])
+@pytest.mark.parametrize("n_pixels", [640, 1280])
+@pytest.mark.parametrize("source", [ReferenceSource.HG, ReferenceSource.FL12])
+def test_auto_cal_finds_the_axis_at_any_sensor_width_and_response(
+    source: ReferenceSource, n_pixels: int, response: bool, gamma: bool
+) -> None:
+    """640 px (the OV9281's 640x400 mode, ~0.58 nm/px), a band-limited sensor response and
+    gamma all leave the lines where they are: a usable capture must calibrate tightly."""
+    rng = np.random.default_rng(42)
+    ref_wl = np.linspace(300.0, 780.0, 961)
+    for _ in range(2):
+        truth = _random_cubic_axis(n_pixels, rng)
+        measured = _seen_by_sensor(source, truth, response=response, gamma=gamma)
+        points = calibrate(measured, ref_wl, get_reference_spectrum(source, ref_wl))
+        assert len(points) >= 4, "refused a clean capture"
+        assert _axis_error_nm(points, truth) <= 0.5
+
+
+@pytest.mark.parametrize("noise", [0.003, 0.01], ids=["0.3%", "1%"])
+@pytest.mark.parametrize("dispersion", sorted(_DISPERSIONS))
+@pytest.mark.parametrize("source", [ReferenceSource.HG, ReferenceSource.FL12])
+def test_auto_cal_refuses_rather_than_return_an_axis_off_by_a_nanometre(
+    source: ReferenceSource, dispersion: str, noise: float
+) -> None:
+    """White noise per pixel: either no axis or a right one. Shallow, broad FL12 humps whose
+    centre noise moves by several pixels once passed the gate as a 2.8 nm wrong axis."""
+    truth = _DISPERSIONS[dispersion](np.arange(N_PIXELS, dtype=np.float64))
+    rng = np.random.default_rng(7)
+    ref_wl = np.linspace(300.0, 780.0, 961)
+    clean = _seen_by_sensor(source, truth, response=False, gamma=False)
+    for _ in range(3):
+        points = calibrate(clean + rng.normal(0.0, noise, clean.size), ref_wl, get_reference_spectrum(source, ref_wl))
+        if points:
+            assert _axis_error_nm(points, truth) <= 1.0
