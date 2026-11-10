@@ -9,7 +9,8 @@ import numpy as np
 from ..config import SensitivityConfig
 from .sensitivity_curve_fit import fit_sensitivity_values
 
-_DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
+# Repo-root data/ (src/pyspectrometer/processing/ → three levels up), as in core/reference_spectrum.
+_DATA_DIR = Path(__file__).resolve().parents[3] / "data"
 _DEFAULT_CSV = Path("sensor_sensitivity") / "OV9281_spectral_sensitivity_extracted.csv"
 _FALLBACK_CSV = Path("silicon_CMOS_spectral_sensitivity.csv")
 

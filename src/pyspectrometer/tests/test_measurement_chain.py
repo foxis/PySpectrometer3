@@ -188,3 +188,10 @@ def test_waterfall_draws_unclipped_traces(monkeypatch) -> None:
     trace = np.linspace(-0.2, 1.5, WL.size).astype(np.float32)
     wf.update(SpectrumData(intensity=trace, wavelengths=WL))
     assert wf.render().shape[1] == WL.size
+
+
+def test_datasheet_sensor_curve_loads_from_any_working_directory(tmp_path, monkeypatch) -> None:
+    """Started by systemd or from another folder, the bundled curve must still load."""
+    monkeypatch.chdir(tmp_path)
+    eng = SensitivityCorrection(None)
+    assert eng.interpolate(np.array([550.0])) is not None
