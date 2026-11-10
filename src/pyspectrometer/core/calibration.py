@@ -146,8 +146,13 @@ class Calibration:
         )
         self._graticule = None
 
-    def load(self) -> CalibrationResult:
-        """Load calibration from config and compute wavelengths."""
+    def load(self, use_stored: bool = True) -> CalibrationResult:
+        """Load calibration from config and compute wavelengths.
+
+        ``use_stored=False`` (frame width differs from the one the stored points
+        were made for) computes the default uncalibrated axis instead; the stored
+        points stay in the config until a new calibration is saved.
+        """
         cal = self._config.calibration
         self._cal_pixels = list(cal.cal_pixels) if cal.cal_pixels else list(self.default_pixels)
         self._cal_wavelengths = (
@@ -159,7 +164,12 @@ class Calibration:
         print(f"[DEBUG] calibration config: y={cal.spectrum_y_center}, width={cal.perpendicular_width}")
 
         has_errors = len(self._cal_pixels) < 4 or len(self._cal_pixels) != len(self._cal_wavelengths)
-        if has_errors:
+        if not use_stored:
+            has_errors = True
+            self._cal_pixels = list(self.default_pixels)
+            self._cal_wavelengths = list(self.default_wavelengths)
+            print("Calibration: stored points not applied (frame width changed); recalibrate")
+        elif has_errors:
             self._cal_pixels = list(self.default_pixels)
             self._cal_wavelengths = list(self.default_wavelengths)
             print("Calibration: using default wavelength data (need 4+ points in config)")

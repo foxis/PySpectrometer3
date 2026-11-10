@@ -74,6 +74,7 @@ class Spectrometer:
         )
         self.mode = mode if mode in self.VALID_MODES else "measurement"
         self.laser_nm = laser_nm
+        self._load_calibration = load_calibration
 
         self._camera = camera or Capture(self.config.camera)
         self._calibration = Calibration(
@@ -711,7 +712,7 @@ class Spectrometer:
         }
         print(f"Starting PySpectrometer 3 - {mode_names.get(self.mode, self.mode)} Mode...")
 
-        result = self._calibration.load()
+        result = self._calibration.load(use_stored=self._load_calibration)
         self._extractor.set_rotation_angle(self._calibration.rotation_angle)
         self._extractor.set_spectrum_y_center(self._calibration.spectrum_y_center)
         self._extractor.set_perpendicular_width(self._calibration.perpendicular_width)

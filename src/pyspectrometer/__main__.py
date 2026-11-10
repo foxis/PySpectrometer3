@@ -339,13 +339,19 @@ def main() -> int:
     camera.start()
     config_width_before = config.camera.frame_width
     config_height_before = config.camera.frame_height
-    load_calibration = True
-    if config_width_before != camera.width or config_height_before != camera.height:
+    # The pixel → wavelength map is along x: a width change invalidates it. A height-only
+    # change keeps it (rotation/y-centre may need re-levelling).
+    load_calibration = config_width_before == camera.width
+    if not load_calibration:
         print(
-            f"WARNING: Config dimensions ({config_width_before}x{config_height_before}) differ "
-            f"from camera ({camera.width}x{camera.height}) - uncalibrated"
+            f"WARNING: Config width {config_width_before} differs from camera width "
+            f"{camera.width} - stored calibration not applied (uncalibrated)"
         )
-        load_calibration = False
+    elif config_height_before != camera.height:
+        print(
+            f"Note: config height {config_height_before} differs from camera height "
+            f"{camera.height}; check spectrum centre/rotation (LVL)"
+        )
     config.camera.frame_width = camera.width
     config.camera.frame_height = camera.height
     config.calibration.default_pixels = (0, camera.width // 2, camera.width)

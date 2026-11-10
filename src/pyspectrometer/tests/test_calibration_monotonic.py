@@ -36,3 +36,17 @@ def test_calibration_reports_the_range_covered_by_lines() -> None:
     cal = _calibrate_with_hg()
     lo, hi = cal.calibrated_pixel_range
     assert (lo, hi) == (int(round((HG_LINES[0] - 396.0) / 0.3)), int(round((HG_LINES[-1] - 396.0) / 0.3)))
+
+
+def test_stored_calibration_is_not_applied_after_a_width_change() -> None:
+    """Spectrometer passes use_stored=False when the camera width differs from the config."""
+    cfg = Config()
+    cfg.calibration.cal_pixels = [30, 134, 501, 604]
+    cfg.calibration.cal_wavelengths = list(HG_LINES)
+    stored = Calibration(WIDTH, cfg).load()
+    assert stored.is_accurate
+
+    fresh = Calibration(WIDTH, cfg).load(use_stored=False)
+    assert not fresh.is_accurate
+    assert not np.allclose(fresh.wavelengths, stored.wavelengths)
+    assert cfg.calibration.cal_pixels == [30, 134, 501, 604]
