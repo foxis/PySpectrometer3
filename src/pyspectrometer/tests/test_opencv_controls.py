@@ -99,3 +99,12 @@ def test_lens_capped_dark_frames_are_delivered(opencv_env) -> None:
     cam.start()
     frame = cam.capture()
     assert frame.shape == (8, 16) and int(frame.max()) == 0
+
+
+def test_v4l2_is_switched_to_manual_exposure_before_the_exposure_is_written(opencv_env) -> None:
+    """V4L2 drivers ignore exposure_absolute while auto exposure is on."""
+    cam, fake = opencv_env(V4L2)
+    cam.start()
+    props = [p for p, _ in fake.sets]
+    assert ocv.cv2.CAP_PROP_AUTO_EXPOSURE in props
+    assert props.index(ocv.cv2.CAP_PROP_AUTO_EXPOSURE) < props.index(ocv.cv2.CAP_PROP_EXPOSURE)

@@ -93,3 +93,29 @@ def test_capture_reads_back_the_exposure_the_sensor_used(fake_picamera2) -> None
     assert frame.shape == (8, 16)
     assert (cam.actual_exposure, cam.actual_gain) == (9950, 2.0)
     assert all(r.released for r in fake_picamera2.cam.requests)
+
+
+def test_raw_mode_captures_from_the_raw_stream(fake_picamera2, monkeypatch) -> None:
+    """With a 10-bit sensor mode the frame must come from the raw stream, not the ISP output."""
+    asked: list[str] = []
+    original = _FakeRequest.make_array
+
+    def recording_make_array(self, stream: str) -> np.ndarray:
+        asked.append(stream)
+        return original(self, stream)
+
+    monkeypatch.setattr(_FakeRequest, "make_array", recording_make_array)
+    cam = Capture(CameraConfig(frame_width=16, frame_height=8, gain=2.0))
+    real_factory = sys.modules["picamera2"].Picamera2
+
+    def factory_with_raw_mode() -> _FakePicamera2:
+        cam_obj = real_factory()
+        cam_obj.sensor_modes = [{"format": "R10_CSI2P", "size": (16, 8), "bit_depth": 10}]
+        return cam_obj
+
+    monkeypatch.setattr(sys.modules["picamera2"], "Picamera2", factory_with_raw_mode)
+    cam.start()
+    cam.capture()
+
+    assert fake_picamera2.cam.configured["raw"]["format"] == "R10_CSI2P"
+    assert asked == ["raw"]
