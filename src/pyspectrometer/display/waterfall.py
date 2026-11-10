@@ -61,7 +61,7 @@ class WaterfallDisplay:
         for i, intensity in enumerate(data.intensity):
             wavelength = round(data.wavelengths[i])
             rgb = wavelength_to_rgb(wavelength)
-            luminosity = float(intensity)
+            luminosity = min(max(float(intensity), 0.0), 1.0)  # display clamp only
             scaled = apply_luminosity(rgb, luminosity)
             line[0, i] = rgb_to_bgr(scaled)
 

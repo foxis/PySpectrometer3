@@ -175,7 +175,8 @@ class SpectrumExtractor:
 
         intensity = self._extract_with_method(gray).astype(np.float32)
         bg_1d = self._frame_black_level_1d(gray)
-        intensity = np.clip(intensity - bg_1d, 0.0, np.inf)
+        # Unclipped: noise around the bias must average to zero over frames.
+        intensity = intensity - bg_1d
 
         # Divisor from bit depth only: raw / max_val → 0-1. Caller must pass max_val that matches
         # the frame's bit depth (255 for 8-bit, 1023 for 10-bit). Never derived from image content.
@@ -185,12 +186,13 @@ class SpectrumExtractor:
 
         # Max in spectrum strip after bias subtraction (AE for spectrum); max in full frame (AE for preview).
         max_in_roi = (
-            np.float32(intensity.max() / max_val_used) if intensity.size > 0 else np.float32(0)
+            np.float32(max(float(intensity.max()), 0.0) / max_val_used)
+            if intensity.size > 0
+            else np.float32(0)
         )
         max_in_frame = np.float32(gray.max() / max_val_used) if gray.size > 0 else np.float32(0)
 
         intensity = (intensity / max_val_used).astype(np.float32)
-        intensity = np.maximum(intensity, 0.0)
 
         # Use rotated frame for preview so lines appear straight
         cropped = self._create_cropped_preview(rotated_frame)

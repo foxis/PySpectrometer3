@@ -146,7 +146,7 @@ def overlay_display_intensity(
         dark_session=dark_session,
         white_session=white_session,
     )
-    base = np.clip(np.asarray(base, dtype=np.float64), 0, 1)
+    base = np.asarray(base, dtype=np.float64)
     is_ratio = overlay.white is not None or white_session is not None
     if not sensitivity_enabled or is_ratio:
         return base.astype(np.float32)

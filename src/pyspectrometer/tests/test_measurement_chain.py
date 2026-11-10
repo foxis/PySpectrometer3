@@ -133,3 +133,58 @@ def test_raman_acc_sum_is_not_clipped_at_one() -> None:
     mode.raman_state.dark_spectrum = DARK.copy()
     out = _acc_capture(mode, DARK + 0.5 * LAMP, 4)
     np.testing.assert_allclose(out, 4 * 0.5 * LAMP, rtol=1e-5)
+
+
+BAND = (WL >= 500.0) & (WL <= 620.0)
+
+
+def test_dense_nd_transmittance_is_not_biased_by_clipping() -> None:
+    """Noisy live frames of an ND3: the band mean of T must stay at 0.001, not drift up."""
+    rng = np.random.default_rng(7)
+    mode = _measurement_with_refs(DARK + LAMP)
+    t_true = 0.001
+    outs = [
+        mode.process_spectrum(DARK + t_true * LAMP + rng.normal(0.0, 0.002, WL.size), WL)[BAND]
+        for _ in range(50)
+    ]
+    assert abs(float(np.mean(outs)) - t_true) < 2.5e-4
+
+
+def test_transmittance_above_one_is_kept() -> None:
+    """A lens that concentrates light into the fibre gives T > 1; that is data, not noise."""
+    mode = _measurement_with_refs(DARK + LAMP)
+    t = mode.process_spectrum(DARK + 1.05 * LAMP, WL)
+    np.testing.assert_allclose(t, 1.05, atol=1e-6)
+
+
+def test_extracted_dark_frames_average_to_zero() -> None:
+    """Bias-subtracted dark frames must average to 0, not to a positive clipped mean."""
+    from ..processing.extraction import ExtractionMethod, SpectrumExtractor
+
+    rng = np.random.default_rng(3)
+    h, w = 64, 256
+    ex = SpectrumExtractor(
+        frame_width=w,
+        frame_height=h,
+        method=ExtractionMethod.MEDIAN,
+        perpendicular_width=8,
+        spectrum_y_center=h // 2,
+        frame_black_strip_height=8,
+    )
+    means = [
+        float(np.mean(ex.extract(rng.normal(64.0, 2.0, (h, w)), max_val=1023.0).intensity))
+        for _ in range(20)
+    ]
+    assert abs(float(np.mean(means))) < 2e-4
+
+
+def test_waterfall_draws_unclipped_traces(monkeypatch) -> None:
+    """Negative noise and T > 1 reach the display now; drawing must clamp, not crash."""
+    from ..display import waterfall as waterfall_module
+
+    # conftest replaces cv2 with a mock; contrast/brightness are irrelevant here.
+    monkeypatch.setattr(waterfall_module.cv2, "addWeighted", lambda a, *_: a)
+    wf = waterfall_module.WaterfallDisplay(width=WL.size, height=8)
+    trace = np.linspace(-0.2, 1.5, WL.size).astype(np.float32)
+    wf.update(SpectrumData(intensity=trace, wavelengths=WL))
+    assert wf.render().shape[1] == WL.size

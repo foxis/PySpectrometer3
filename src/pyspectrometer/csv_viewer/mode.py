@@ -145,9 +145,9 @@ class CsvViewerMode(BaseMode):
         intensity: np.ndarray,
         wavelengths: np.ndarray,
     ) -> np.ndarray:
-        """Apply dark/white correction and optional absorption transform."""
+        """Apply dark/white correction and optional absorption transform (unclipped ratio)."""
         if not self._view.refs_active:
-            return np.clip(intensity, 0, 1).astype(np.float32)
+            return np.asarray(intensity, dtype=np.float32)
 
         dark = self._view.dark
         white = self._view.white
@@ -163,7 +163,7 @@ class CsvViewerMode(BaseMode):
             absorption = -np.log10(transmission)
             result = np.clip(absorption / 4.0, 0, 1).astype(np.float32)
 
-        return np.clip(result, 0, 1).astype(np.float32)
+        return np.asarray(result, dtype=np.float32)
 
     def get_overlay(
         self,
