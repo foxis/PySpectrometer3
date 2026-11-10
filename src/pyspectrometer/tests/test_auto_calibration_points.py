@@ -76,3 +76,55 @@ def test_calibrated_axis_error_inside_the_lines(source: ReferenceSource) -> None
     lo, hi = cal.calibrated_pixel_range
     truth = _true_wavelength(np.arange(N_PIXELS, dtype=np.float64))
     assert float(np.abs(cal.wavelengths - truth)[lo : hi + 1].max()) <= 0.15
+
+
+_DISPERSIONS = {
+    "curved+": lambda x: 395.0 + 0.24 * x + 3.0e-5 * x**2,
+    "curved-": lambda x: 380.0 + 0.32 * x - 3.0e-5 * x**2,
+    "shifted": lambda x: 390.37 + 0.27 * x + 1.0e-5 * x**2,
+}
+
+
+def _camera_spectrum(source, truth, rng, *, peak_dn=800.0, e_per_dn=8.0, read_dn=2.0, rows=20):
+    """Extracted spectrum as the rig produces it: 20 sensor rows averaged, each pixel with
+    shot noise (Poisson in electrons, ~8 e-/DN) and 2 DN read noise, 10-bit full scale.
+
+    At an 800 DN peak this is ~0.3 % noise per pixel after averaging, where auto-cal
+    used to return wrong axes.
+    """
+    wl_fine = np.linspace(300.0, 800.0, 5001)
+    spd = np.interp(truth(np.arange(N_PIXELS, dtype=np.float64)), wl_fine, get_reference_spectrum(source, wl_fine))
+    dn = spd / spd.max() * peak_dn
+    frames = rng.poisson(np.tile(dn * e_per_dn, (rows, 1))) / e_per_dn
+    frames = frames + rng.normal(0.0, read_dn, frames.shape)
+    return frames.mean(axis=0) / 1023.0
+
+
+@pytest.mark.parametrize("source", [ReferenceSource.HG, ReferenceSource.FL12])
+@pytest.mark.parametrize("dispersion", sorted(_DISPERSIONS))
+def test_auto_cal_holds_at_camera_noise(source: ReferenceSource, dispersion: str) -> None:
+    """Realistic noise must give a right axis (never a confidently wrong one)."""
+    from ..config import Config
+    from ..core.calibration import Calibration
+
+    truth = _DISPERSIONS[dispersion]
+    rng = np.random.default_rng(sorted(_DISPERSIONS).index(dispersion) + 10 * source.value)
+    ref_wl = np.linspace(300.0, 780.0, 961)
+    for _ in range(2):
+        points = calibrate(_camera_spectrum(source, truth, rng), ref_wl, get_reference_spectrum(source, ref_wl))
+        assert len(points) >= 4, "refused at a noise level the rig reaches"
+        cal = Calibration(N_PIXELS, Config())
+        assert cal.recalibrate([p for p, _ in points], [w for _, w in points])
+        lo, hi = cal.calibrated_pixel_range
+        err = np.abs(cal.wavelengths - truth(np.arange(N_PIXELS, dtype=np.float64)))[lo : hi + 1]
+        assert float(err.max()) <= 1.0
+
+
+def test_auto_cal_refuses_a_signal_buried_in_noise(capsys) -> None:
+    """Too little light in a single row (peak 6 DN, 2 DN read noise): say so, not fit noise."""
+    rng = np.random.default_rng(5)
+    measured = _camera_spectrum(ReferenceSource.HG, _true_wavelength, rng, peak_dn=6.0, rows=1)
+    ref_wl = np.linspace(300.0, 780.0, 961)
+
+    assert calibrate(measured, ref_wl, get_reference_spectrum(ReferenceSource.HG, ref_wl)) == []
+    assert "signal too noisy" in capsys.readouterr().out
