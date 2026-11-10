@@ -39,7 +39,7 @@ class CsvCalibrationState:
     active: bool = False
     current_source: ReferenceSource = ReferenceSource.HG
     overlay_visible: bool = True
-    auto_cal_points: list[tuple[int, float]] = field(default_factory=list)
+    auto_cal_points: list[tuple[float, float]] = field(default_factory=list)
     manual_pairs: list[tuple[int, float]] = field(default_factory=list)
     # First right-click sets this; second right-click completes the pair
     pending_pixel: int | None = None
@@ -88,7 +88,7 @@ class CsvCalibrationHandler:
         wavelengths: np.ndarray,
         *,
         file_loader: "ReferenceFileLoader | None" = None,
-    ) -> list[tuple[int, float]]:
+    ) -> list[tuple[float, float]]:
         """Run RANSAC peak-matching auto-calibration against current reference source."""
         ref_wl = np.linspace(REFERENCE_WL_MIN, REFERENCE_WL_MAX, REFERENCE_WL_SAMPLES)
         ref_int = get_reference_spectrum(self._state.current_source, ref_wl, file_loader=file_loader)
@@ -136,7 +136,7 @@ class CsvCalibrationHandler:
         """Discard a half-completed right-click pair."""
         self._state.pending_pixel = None
 
-    def all_cal_points(self) -> list[tuple[int, float]]:
+    def all_cal_points(self) -> list[tuple[float, float]]:
         """Merged auto + manual points; manual supersedes nearby auto points."""
         manual_pixels = {p for p, _ in self._state.manual_pairs}
         auto_filtered = [

@@ -63,3 +63,13 @@ def test_fit_model_round_trips_through_the_config_file(tmp_path) -> None:
     path = tmp_path / "c.toml"
     assert save_config(cfg, path)
     assert load_config(path)[0].calibration.fit_model == "cauchy"
+
+
+def test_sub_pixel_calibration_points_survive_save_and_load(tmp_path) -> None:
+    from ..config import load_config, save_config
+
+    cfg = Config()
+    cfg.calibration.cal_pixels = [40.05, 166.7, 586.47, 697.41]
+    path = tmp_path / "c.toml"
+    assert save_config(cfg, path)
+    assert load_config(path)[0].calibration.cal_pixels == [40.05, 166.7, 586.47, 697.41]

@@ -182,7 +182,7 @@ class Calibration:
 
     def save(
         self,
-        pixel_data: list[int],
+        pixel_data: list[float],
         wavelength_data: list[float],
         rotation_angle: float | None = None,
         spectrum_y_center: int | None = None,
@@ -235,7 +235,7 @@ class Calibration:
         return self._write_config(self._cal_pixels, self._cal_wavelengths)
 
     def _write_config(
-        self, pixel_data: list[int], wavelength_data: list[float]
+        self, pixel_data: list[float], wavelength_data: list[float]
     ) -> bool:
         """Update config with calibration data and save to file."""
         from ..config import save_config
@@ -314,7 +314,7 @@ class Calibration:
         return self._perpendicular_width
 
     @property
-    def cal_pixels(self) -> list[int]:
+    def cal_pixels(self) -> list[float]:
         """Get current calibration pixel positions."""
         return self._cal_pixels.copy()
 
@@ -325,7 +325,7 @@ class Calibration:
 
     def recalibrate(
         self,
-        pixel_data: list[int],
+        pixel_data: list[float],
         wavelength_data: list[float],
     ) -> bool:
         """Apply new calibration without saving to file.
@@ -353,7 +353,7 @@ class Calibration:
 
     def _compute_calibration(
         self,
-        pixels: list[int],
+        pixels: list[float],
         wavelengths: list[float],
         has_errors: bool,
     ) -> CalibrationResult:
@@ -432,7 +432,7 @@ _MIN_CAL_POINTS = 4
 _MIN_CAL_RANGE_NM = 100.0
 
 
-def _validate_cal_points(pixels: list[int], wavelengths: list[float]) -> str | None:
+def _validate_cal_points(pixels: list[float], wavelengths: list[float]) -> str | None:
     """Return an error message if cal points are invalid, else None."""
     if len(pixels) < _MIN_CAL_POINTS:
         return f"Need at least {_MIN_CAL_POINTS} calibration points!"

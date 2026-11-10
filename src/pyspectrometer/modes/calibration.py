@@ -59,7 +59,7 @@ class CalibrationState:
     detected_peaks: list[int] = field(default_factory=list)  # pixel positions
 
     # Matched calibration points (pixel, wavelength)
-    calibration_points: list[tuple[int, float]] = field(default_factory=list)
+    calibration_points: list[tuple[float, float]] = field(default_factory=list)
 
     # Y-axis shift (for auto-center)
     y_shift: int = 0
@@ -682,7 +682,7 @@ class CalibrationMode(BaseMode):
         measured_intensity: np.ndarray,
         wavelengths: np.ndarray,
         peak_indices: list,
-    ) -> list[tuple[int, float]]:
+    ) -> list[tuple[float, float]]:
         """Perform automatic calibration. Uses triplet matching + correlation fallback."""
         if self._ctx is not None and self._ctx.sensitivity_correction_enabled:
             eng = self._ctx.sensitivity_engine
@@ -699,7 +699,7 @@ class CalibrationMode(BaseMode):
         measured_intensity: np.ndarray,
         wavelengths: np.ndarray,
         peak_indices: list[int],
-    ) -> list[tuple[int, float]]:
+    ) -> list[tuple[float, float]]:
         """Calibration by triplet matching (peak_indices unused; extraction is automatic)."""
         cal_points = self.auto_calibrate(measured_intensity, wavelengths, peak_indices)
         if cal_points:
@@ -707,7 +707,7 @@ class CalibrationMode(BaseMode):
             print(f"[Calibration] Matched {len(cal_points)} points")
         return cal_points
 
-    def get_calibration_points(self) -> list[tuple[int, float]]:
+    def get_calibration_points(self) -> list[tuple[float, float]]:
         """Get current calibration points for saving.
 
         Returns:

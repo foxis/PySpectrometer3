@@ -52,6 +52,27 @@ def from_known_lines(
     return result
 
 
+def refine_index(signal: np.ndarray, index: int, is_dip: bool = False) -> float:
+    """Sub-sample position of a peak (or dip) found at integer *index*.
+
+    Three-point fit around the sample: a parabola on log intensity for positive
+    peaks (exact for a Gaussian line), a plain parabola otherwise. The offset is
+    limited to ±0.5 sample, so a fit never moves the feature to a neighbour.
+    """
+    y = np.asarray(signal, dtype=np.float64)
+    i = int(index)
+    if i <= 0 or i >= y.size - 1:
+        return float(i)
+    a, b, c = (-y[i - 1 : i + 2]) if is_dip else y[i - 1 : i + 2]
+    if not is_dip and min(a, b, c) > 0:
+        a, b, c = np.log(a), np.log(b), np.log(c)
+    denom = a - 2.0 * b + c
+    if denom >= 0:  # not a local maximum of the fitted curve
+        return float(i)
+    offset = 0.5 * (a - c) / denom
+    return float(i + max(-0.5, min(0.5, offset)))
+
+
 def valid_positions(wavelengths: np.ndarray | None, n: int) -> np.ndarray:
     """Valid monotonic wavelength positions or linear default range."""
     if wavelengths is None or len(wavelengths) < 2:

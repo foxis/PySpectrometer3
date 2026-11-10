@@ -13,7 +13,7 @@ from scipy.optimize import minimize
 
 from ..data.reference_spectra import REFERENCE_WL_MAX, REFERENCE_WL_MIN
 from .calibration import calibrate_spectrum_anchors, extract
-from .calibration.extremum import valid_positions
+from .calibration.extremum import refine_index, valid_positions
 
 
 def calibrate(
@@ -22,7 +22,7 @@ def calibrate(
     reference_intensity: np.ndarray,
     *,
     max_extremums: int = 30,
-) -> list[tuple[int, float]]:
+) -> list[tuple[float, float]]:
     """Calibrate pixels to wavelengths from measured and reference spectra.
 
     Standalone: pass measured intensity (per pixel) and reference SPD (nm, intensity).
@@ -59,10 +59,18 @@ def calibrate(
     )
     ref_ext = extract(ref_spd, wl_ref, position_px=None, max_count=max_extremums)
 
-    meas_px = np.array([e.position_px for e in meas if e.position_px is not None], dtype=np.float64)
-    meas_int = np.array([abs(e.height) for e in meas if e.position_px is not None], dtype=np.float64)
-    meas_is_dip = np.array([e.is_dip for e in meas if e.position_px is not None], dtype=bool)
-    ref_feat_wl = np.array([e.position for e in ref_ext], dtype=np.float64)
+    # Sub-pixel feature positions: measured in pixels, reference on the uniform wl_ref grid.
+    meas = [e for e in meas if e.position_px is not None]
+    meas_px = np.array(
+        [refine_index(measured_intensity, e.position_px, e.is_dip) for e in meas], dtype=np.float64
+    )
+    meas_int = np.array([abs(e.height) for e in meas], dtype=np.float64)
+    meas_is_dip = np.array([e.is_dip for e in meas], dtype=bool)
+    step = float(wl_ref[1] - wl_ref[0])
+    ref_feat_wl = np.array(
+        [wl_ref[0] + step * refine_index(ref_spd, e.index, e.is_dip) for e in ref_ext],
+        dtype=np.float64,
+    )
     ref_int_arr = np.array([abs(e.height) for e in ref_ext], dtype=np.float64)
     ref_is_dip = np.array([e.is_dip for e in ref_ext], dtype=bool)
 
@@ -80,7 +88,7 @@ def calibrate(
     )
 
     if result is not None and len(result.cal_points) >= 4:
-        return [(int(p), float(w)) for p, w in result.cal_points]
+        return [(float(p), float(w)) for p, w in result.cal_points]
 
     return _correlation_fallback(measured_intensity, ref_wl, ref_int)
 

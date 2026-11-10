@@ -453,7 +453,7 @@ class CalibrationConfig:
     """
 
     # Loaded/saved calibration data
-    cal_pixels: list[int] = field(default_factory=lambda: [0, 640, 1280])
+    cal_pixels: list[float] = field(default_factory=lambda: [0, 640, 1280])  # sub-pixel positions
     cal_wavelengths: list[float] = field(default_factory=lambda: [300.0, 540.0, 780.0])
     rotation_angle: float = 0.0
     spectrum_y_center: int = 0

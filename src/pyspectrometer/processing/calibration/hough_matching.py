@@ -15,10 +15,10 @@ from scipy.optimize import minimize
 from .dispersion import fit_cal_points
 
 
-def _dedupe_cal_points(cal_points: list[tuple[int, float]]) -> list[tuple[int, float]]:
+def _dedupe_cal_points(cal_points: list[tuple[float, float]]) -> list[tuple[float, float]]:
     """Remove duplicate pixels, keep first."""
-    seen: set[int] = set()
-    out: list[tuple[int, float]] = []
+    seen: set[float] = set()
+    out: list[tuple[float, float]] = []
     for p, w in cal_points:
         if p not in seen:
             seen.add(p)
@@ -26,12 +26,12 @@ def _dedupe_cal_points(cal_points: list[tuple[int, float]]) -> list[tuple[int, f
     return sorted(out, key=lambda x: x[0])
 
 
-def _filter_non_crossing(cal_points: list[tuple[int, float]]) -> list[tuple[int, float]]:
+def _filter_non_crossing(cal_points: list[tuple[float, float]]) -> list[tuple[float, float]]:
     """Enforce: sorted by pixel, ref_wl strictly increasing."""
     if len(cal_points) < 2:
         return cal_points
     sorted_pts = sorted(cal_points, key=lambda x: x[0])
-    result: list[tuple[int, float]] = [sorted_pts[0]]
+    result: list[tuple[float, float]] = [sorted_pts[0]]
     for px, ref_wl in sorted_pts[1:]:
         if ref_wl > result[-1][1]:
             result.append((px, ref_wl))
@@ -51,7 +51,7 @@ def _match_measured_to_reference(
     ref_is_dip: np.ndarray,
     slope: float,
     intercept: float,
-) -> list[tuple[int, float]]:
+) -> list[tuple[float, float]]:
     """Pair measured features with same-type reference features, one to one.
 
     Returns ``(measured pixel, reference wavelength)`` pairs. A measured feature is
@@ -79,7 +79,7 @@ def _match_measured_to_reference(
         p = np.array([a for a, _ in pairs])
         w = np.array([b for _, b in pairs])
         coeffs = np.polyfit(p, w, degree)
-    return [(int(round(p)), w) for p, w in pairs]
+    return pairs
 
 
 @dataclass
@@ -95,7 +95,7 @@ class PeakDipResult:
     score_grid: np.ndarray
     m_bins: np.ndarray
     c_bins: np.ndarray
-    cal_points: list[tuple[int, float]]
+    cal_points: list[tuple[float, float]]
     wavelengths: np.ndarray
 
 
