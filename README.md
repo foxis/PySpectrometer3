@@ -91,7 +91,7 @@ flowchart LR
 - **Waterfall** — Time vs wavelength intensity
 - **Waveshare 3.5"** — Optimized layout for touchscreen
 - **Fullscreen** — 800×480 for benchtop setups
-- **CSV export** — Spectrum data with metadata
+- **CSV export** — Spectrum data with metadata. `Measured` is the raw (averaged, uncorrected) SPD next to `Dark`/`White`; with a white reference, Measurement also writes derived `Transmittance` and `Absorbance` columns (unclipped; the viewer recomputes them from the raw columns on load)
 - **PDF report** — Measurement mode and **CSV viewer**: multi-page report (matplotlib); saved under the same dated directory as CSV (`output/<date>/spectrum-<time>[-label].pdf`), optional label like save
 - **CSV wavelength floor** — Measurement and Waterfall use `[export].min_wavelength` (nm, default **300**): points below that are omitted from CSV. Set to **0** for the full axis. Other modes use **0** on context; a mode can set `ctx.min_wavelength` in `on_start` to trim.
 
