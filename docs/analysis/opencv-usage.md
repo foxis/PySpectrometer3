@@ -71,7 +71,7 @@ Category totals (calls): capture 6 · encode 4 · colour 10 · geometric 15 · f
 | auto-level | `Sobel`×3, `warpAffine`, PCA in numpy (`processing/spectrum_transform.py:95-163`) | on demand |
 | export | `imwrite` PNG | on save |
 
-Conclusion: OpenCV is used as (a) a GUI toolkit (highgui window, mouse/key events, raster drawing, Hershey text), (b) a webcam abstraction on desktop, and (c) three small image-processing kernels (affine rotation with bilinear sampling, Sobel, area resize). Nothing needs a computer-vision library. Everything can be written in pure Go in a few hundred lines, except the GUI/widget layer, which is the bulk of the work (`gui/icons.py` 510 lines, `display/renderer.py` 1700 lines).
+Conclusion: OpenCV is used as (a) a GUI toolkit (highgui window, mouse/key events, raster drawing, Hershey text), (b) a webcam abstraction on desktop, and (c) a few small image-processing kernels: affine rotation with bilinear sampling, Sobel and area resize, plus per-frame `cvtColor` BGR → gray (`src/pyspectrometer/processing/extraction.py:226`, `src/pyspectrometer/capture/opencv.py:360`) and `addWeighted` for waterfall contrast (`src/pyspectrometer/display/waterfall.py:68`); `findContours`/`fitEllipse` are visualisation-only. Nothing needs a computer-vision library. Everything can be written in pure Go in a few hundred lines, except the GUI/widget layer, which is the bulk of the work (`gui/icons.py` 510 lines, `display/renderer.py` 1700 lines).
 
 ### 2.4 scripts/ and experiments/ (not part of the app)
 

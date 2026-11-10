@@ -162,10 +162,10 @@ There are 3,859 Go lines in `cmd/spectrometer`, **no `_test.go` files**, and 6,5
   - 2-D drawing;
   - one contour-based detector that a full-width spectrometer strip does not need.
 - None of these need OpenCV.
-- Every package above `x/math` depends on gocv through `render`, so even the serial CR30 tool needs OpenCV 4.12 and cgo.
+- The `cmd/spectrometer` binary links gocv via `internal/render` (`internal/render/renderer.go:13`), `cmd/display/{source,destination}` (imported from `main.go:13-16`), `internal/calibrate` and `internal/config/validator.go:14`. There are no build tags, so even the serial CR30 path needs OpenCV 4.12 and cgo. `internal/acquirer` itself is clean (`acquirer.go:3-11`, `cr30.go:3-16`).
 - On a Pi Zero 2 W (512 MB RAM), building OpenCV from source natively takes hours with swap, and cross-compiling a cgo OpenCV is awkward `[INFERENCE: not in repo docs; matches the owner's report]`.
 - The pure-Go pieces have no cgo: no `import "C"` in `x/math/{mat,vec,colorscience,filter}`, `x/marshaller/{json,yaml,proto,csv}`, `x/devices/cr30`.
-- `x/marshaller/v4l` is linux-only (`//go:build linux`, `x/marshaller/v4l/device.go:1`) and uses `github.com/vladimirvivien/go4vl` (`x/marshaller/v4l/README.md:260-261`). go4vl itself uses cgo for the V4L2 headers `[INFERENCE]`.
+- `x/marshaller/v4l` is linux-only (`//go:build linux`, `x/marshaller/v4l/device.go:1`) and uses `github.com/vladimirvivien/go4vl` (`x/marshaller/v4l/README.md:260-261`). go4vl itself uses cgo for the V4L2 headers (verified by V-SPEC-1: 19 files with `import "C"` in go4vl v0.3.0, e.g. `v4l2/format.go:19`).
 
 ## 7. Algorithms (EasyRobot helpers vs PySpectrometer2 vs PySpectrometer3)
 
@@ -242,7 +242,8 @@ Also note `spdToMeasurement` (`measure/measure.go:367-404`) fills only timestamp
 | `Acquirer`/`Spectrometer` interface (`acquirer.go:19-53`, `x/devices/spectrometer.go:17-38`) | **adapt** | Good "destination buffer" idea. Extend for a camera source (exposure/gain/frame metadata). Replace `map[string]interface{}` config with typed structs. |
 | `measurement.proto` / `config.proto` | **adapt** | Use it as the starting schema. Add sub-pixel/float64 calibration, model enum, dark/white metadata, units, saturation and uncertainty. Decide TOML vs proto (PySpectrometer3 is TOML). |
 | marshallers `x/marshaller/{json,yaml,proto,csv}` | **keep** | pure Go; already used by the loader/saver |
-| `config/loader.go`, `saver.go`, `resolver.go`, `validator.go` | **keep/adapt** | small and pure Go; wire up the validator and resolver |
+| `config/loader.go`, `saver.go`, `resolver.go` | **keep/adapt** | small and pure Go; wire up the resolver |
+| `config/validator.go` | **adapt** | imports `x/marshaller/gocv` (`internal/config/validator.go:14`); rewrite `checkCameraIDExists` (`:393-398`, calls `gocv.NewUnmarshaller()`) to enumerate cameras without gocv |
 | `colorscience.ComputeXYZ`, `ToLAB`, ΔE2000, CCT | **adapt** | add an emissive (no-illuminant) mode; prefer float64; check against colour-science / PySpectrometer3 output |
 | `colorscience.Calibrate(dark, light)` | **keep** | correct T/R form |
 | `SPD.Calibrate` (Catmull-Rom) | **drop as default** | port PySpectrometer3 Cauchy/poly with sub-pixel centroids and residuals |
