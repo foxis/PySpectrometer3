@@ -33,6 +33,8 @@ class Capture(CameraInterface):
         self._running = False
         self._camera: Picamera2 | None = None
         self._actual_bit_depth: int = 8
+        self._actual_exposure: int | None = None
+        self._actual_gain: float | None = None
 
     @property
     def width(self) -> int:
@@ -64,6 +66,16 @@ class Capture(CameraInterface):
         self._exposure = max(100, value)
         if self._camera is not None and self._running:
             self._camera.set_controls({"ExposureTime": self._exposure})
+
+    @property
+    def actual_exposure(self) -> int | None:
+        """Exposure (µs) the sensor reported for the last captured frame."""
+        return self._actual_exposure
+
+    @property
+    def actual_gain(self) -> float | None:
+        """Analogue gain the sensor reported for the last captured frame."""
+        return self._actual_gain
 
     @property
     def is_running(self) -> bool:
@@ -133,9 +145,21 @@ class Capture(CameraInterface):
         print(f"Actual bit depth used: {self._actual_bit_depth}, Use raw: {self._use_raw}")
 
         self._camera.start()
-        self._camera.set_controls({"AnalogueGain": self._gain})
 
         self._running = True
+
+    def _controls(self, frame_duration_min: int, frame_duration_max: int) -> dict:
+        """Start-up controls: manual exposure and gain from the first frame (AE/AGC off).
+
+        Dark/white/sample ratios assume one exposure and gain; leaving libcamera's
+        auto exposure on would let the shutter drift while the app reports its value.
+        """
+        return {
+            "FrameDurationLimits": (frame_duration_min, frame_duration_max),
+            "AeEnable": False,
+            "ExposureTime": self._exposure,
+            "AnalogueGain": self._gain,
+        }
 
     def _configure(self, frame_duration_min: int, frame_duration_max: int) -> dict:
         """Configure based on requested mode and available formats.
@@ -187,9 +211,7 @@ class Capture(CameraInterface):
         return self._camera.create_video_configuration(
             main={"format": "YUV420", "size": (self._width, self._height)},
             raw={"format": raw_format, "size": raw_size},
-            controls={
-                "FrameDurationLimits": (frame_duration_min, frame_duration_max),
-            },
+            controls=self._controls(frame_duration_min, frame_duration_max),
         )
 
     def _try_monochrome_formats(
@@ -200,9 +222,7 @@ class Capture(CameraInterface):
             try:
                 config = self._camera.create_video_configuration(
                     main={"format": fmt, "size": (self._width, self._height)},
-                    controls={
-                        "FrameDurationLimits": (frame_duration_min, frame_duration_max),
-                    },
+                    controls=self._controls(frame_duration_min, frame_duration_max),
                 )
                 match fmt:
                     case "Y16":
@@ -226,9 +246,7 @@ class Capture(CameraInterface):
         print("Using RGB888 (8-bit color)")
         return self._camera.create_video_configuration(
             main={"format": "RGB888", "size": (self._width, self._height)},
-            controls={
-                "FrameDurationLimits": (frame_duration_min, frame_duration_max),
-            },
+            controls=self._controls(frame_duration_min, frame_duration_max),
         )
 
     def stop(self) -> None:
@@ -255,12 +273,23 @@ class Capture(CameraInterface):
         if not self._running or self._camera is None:
             raise RuntimeError("Camera is not running. Call start() first.")
 
+        request = self._camera.capture_request()
+        try:
+            if self._use_raw:
+                raw_frame = request.make_array("raw")
+            else:
+                frame = request.make_array("main")
+            metadata = request.get_metadata()
+        finally:
+            request.release()
+        exposure = metadata.get("ExposureTime")
+        gain = metadata.get("AnalogueGain")
+        self._actual_exposure = None if exposure is None else int(exposure)
+        self._actual_gain = None if gain is None else float(gain)
+
         if self._use_raw:
-            raw_frame = self._camera.capture_array("raw")
             out = self._process_raw_frame(raw_frame)
         else:
-            frame = self._camera.capture_array()
-
             if self._monochrome and self._actual_bit_depth > 8:
                 if frame.dtype == np.uint8 and frame.ndim == 2:
                     frame = frame.view(np.uint16)

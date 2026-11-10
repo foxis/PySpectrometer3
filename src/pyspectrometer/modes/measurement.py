@@ -251,6 +251,7 @@ class MeasurementMode(BaseMode):
             "Note": "",
         }
         metadata.update(self.reference_metadata(ctx))
+        metadata.update(self.acquisition_metadata(ctx))
         if ctx.last_data is None:
             return metadata
         markers_peaks = build_markers_peaks_metadata(

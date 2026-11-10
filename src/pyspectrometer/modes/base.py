@@ -180,6 +180,16 @@ class BaseMode(ABC):
             out["Reference_settings_match"] = "yes" if mismatch is None else f"no ({mismatch})"
         return out
 
+    @staticmethod
+    def acquisition_metadata(ctx: "ModeContext") -> dict[str, str | None]:
+        """Exposure/gain the sensor reported for the last frame, when the backend reads them back."""
+        exposure = getattr(ctx.camera, "actual_exposure", None)
+        gain = getattr(ctx.camera, "actual_gain", None)
+        return {
+            "Exposure_actual": None if exposure is None else str(exposure),
+            "Gain_actual": None if gain is None else f"{gain:.2f}",
+        }
+
     def set_normalization(self, proc: NormalizationProcessor) -> None:
         """Attach the pipeline normalization processor (called by spectrometer before setup).
 
