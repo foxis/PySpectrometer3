@@ -11,7 +11,9 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from ..core.spectrum import SpectrumData
 from ..modes.measurement import MeasurementMode
+from ..processing.normalization import NormalizationProcessor
 from ..processing.sensitivity_correction import SensitivityCorrection
 
 WL = np.linspace(400.0, 700.0, 301)
@@ -64,3 +66,29 @@ def test_emissive_sensitivity_keeps_absolute_level() -> None:
     np.testing.assert_allclose(dim, 0.1 * bright, rtol=1e-5)
     # Divided by the peak-normalised curve: weakest response (0.4 at 400 nm) boosts 2.5×.
     np.testing.assert_allclose(bright[0], LAMP[0] / 0.4, rtol=1e-5)
+
+
+def _normalized_by_pipeline(mode: MeasurementMode, intensity: np.ndarray, how: str) -> np.ndarray:
+    proc = NormalizationProcessor()
+    proc.mode = how
+    mode.set_normalization(proc)
+    proc.set_viewport_range(0, len(intensity))
+    return proc.process(SpectrumData(intensity=intensity, wavelengths=WL)).intensity
+
+
+def test_normalisation_leaves_ratio_outputs_untouched() -> None:
+    """'max'/'log' must not rescale T: an ND2 (T = 0.01) stays 0.01, so OD stays 2."""
+    white = DARK + LAMP
+    sample = DARK + 0.01 * LAMP
+    for how in ("max", "log"):
+        mode = _measurement_with_refs(white)
+        t = mode.process_spectrum(sample, WL)
+        out = _normalized_by_pipeline(mode, t, how)
+        np.testing.assert_allclose(-np.log10(out), 2.0, atol=1e-5)
+
+
+def test_normalisation_still_scales_emissive_traces() -> None:
+    """Display normalisation stays available for emissive spectra (no white reference)."""
+    mode = _measurement_with_refs(None)
+    out = _normalized_by_pipeline(mode, 0.3 * LAMP, "max")
+    assert float(np.max(out)) == 1.0

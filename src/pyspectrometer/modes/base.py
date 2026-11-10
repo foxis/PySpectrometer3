@@ -74,8 +74,12 @@ class BaseMode(ABC):
         self._normalization: NormalizationProcessor | None = None
 
     def set_normalization(self, proc: NormalizationProcessor) -> None:
-        """Attach the pipeline normalization processor (called by spectrometer before setup)."""
+        """Attach the pipeline normalization processor (called by spectrometer before setup).
+
+        Normalisation is bypassed while this mode outputs a dark/white ratio.
+        """
         self._normalization = proc
+        proc.bypass_when(lambda: self.reference_ratio_active)
 
     @staticmethod
     def normalization_button(row: int = 1) -> ButtonDefinition:

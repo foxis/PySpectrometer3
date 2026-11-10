@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Sequence
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -35,6 +36,15 @@ class NormalizationProcessor(ProcessorInterface):
         self._mode: str = "none"
         self._x_start: float = 0.0
         self._x_end: float = 0.0
+        self._bypass: Callable[[], bool] | None = None
+
+    def bypass_when(self, predicate: Callable[[], bool] | None) -> None:
+        """Skip normalisation while *predicate* is true.
+
+        Used for ratio outputs (T, R, absorbance): they are already in physical
+        units, and rescaling them would make the minimum OD read 0.
+        """
+        self._bypass = predicate
 
     @property
     def name(self) -> str:
@@ -73,7 +83,7 @@ class NormalizationProcessor(ProcessorInterface):
         return intensity[i0:i1]
 
     def process(self, data: "SpectrumData") -> "SpectrumData":
-        if self._mode == "none":
+        if self._mode == "none" or (self._bypass is not None and self._bypass()):
             return data
 
         intensity = data.intensity
