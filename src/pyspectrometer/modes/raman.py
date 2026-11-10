@@ -146,6 +146,8 @@ class RamanMode(BaseMode):
             "Dark_acq": self.raman_state.dark_acq or None,
             "Note": "",
         }
+        metadata.update(self.reference_metadata(ctx))
+        metadata.update(self.acquisition_metadata(ctx))
         markers_peaks = build_markers_peaks_metadata(
             ctx.display.state.marker_lines,
             ctx.last_data.wavelengths,
@@ -178,6 +180,7 @@ class RamanMode(BaseMode):
         if self.raman_state.dark_spectrum is not None:
             self.raman_state.dark_spectrum = None
             self.raman_state.dark_acq = ""
+            self.forget_reference("dark")
             ctx.display.set_button_active("set_dark", False)
             print("[RAMAN] Dark reference cleared")
             return
@@ -188,6 +191,7 @@ class RamanMode(BaseMode):
             return
         self.raman_state.dark_acq = self.acq_label(ctx.display.state.hold_peaks)
         self.raman_state.dark_spectrum = raw.copy()
+        self.record_reference(ctx, "dark")
         ctx.display.set_button_active("set_dark", True)
         print("[RAMAN] Dark reference set")
 

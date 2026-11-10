@@ -113,3 +113,29 @@ def test_auto_exposure_and_gain_are_locked_while_references_are_held() -> None:
     mode._on_set_white(ctx)  # clear
     mode._on_toggle_auto_exposure()
     assert ctx.auto_exposure_enabled is True
+
+
+def test_raman_dark_reference_is_snapshotted_and_restarts_averaging() -> None:
+    """Raman subtracts its dark too, so the same E/G bookkeeping applies."""
+    from ..core.spectrum import SpectrumData
+    from ..modes.raman import RamanMode
+
+    mode, ctx = RamanMode(), _ctx()
+    mode._ctx = ctx
+    ctx.auto_gain_enabled = True
+    mode.toggle_averaging()
+    _feed(mode, ctx, DARK, 4)
+    mode._on_set_dark(ctx)
+
+    assert ctx.auto_gain_enabled is False
+    out = _feed(mode, ctx, DARK + 0.3 * LAMP, 1)
+    np.testing.assert_allclose(out, 0.3 * LAMP, rtol=1e-5)  # no dark frames left in the average
+
+    saved: dict = {}
+    ctx.save_snapshot = lambda data, **kw: saved.update(kw)
+    ctx.last_data = SpectrumData(intensity=out, wavelengths=WL)
+    mode._on_save(ctx)
+    assert saved["metadata"]["Dark_exposure_us"] == "10000"
+
+    ctx.camera.exposure = 30000
+    assert mode.reference_mismatch(ctx) == "dark"
