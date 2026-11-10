@@ -21,11 +21,11 @@ Features:
 import argparse
 import sys
 
-from .config import parse_window_geometry
+from .config import Config, parse_window_geometry
 
 
-def parse_args() -> argparse.Namespace:
-    """Parse command-line arguments."""
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse command-line arguments (``sys.argv[1:]`` when *argv* is None)."""
     parser = argparse.ArgumentParser(
         prog="pyspectrometer",
         description="PySpectrometer 3 - A modular spectrometer application",
@@ -77,13 +77,15 @@ Examples:
     parser.add_argument(
         "--fullscreen",
         action="store_true",
-        help="Run in fullscreen mode",
+        default=None,
+        help="Run in fullscreen mode (default: config file)",
     )
 
     parser.add_argument(
         "--waterfall",
         action="store_true",
-        help="Enable waterfall display",
+        default=None,
+        help="Enable waterfall display (default: config file)",
     )
 
     parser.add_argument(
@@ -103,9 +105,9 @@ Examples:
     parser.add_argument(
         "--width",
         type=int,
-        default=1280,
+        default=None,
         metavar="PIXELS",
-        help="Frame width in pixels (640 or 1280, default: 1280). Height derived from width.",
+        help="Frame width in pixels (640 or 1280; default: config file). Height derived from width.",
     )
 
     parser.add_argument(
@@ -128,16 +130,17 @@ Examples:
     parser.add_argument(
         "--color",
         action="store_true",
-        help="Use color camera mode (RGB888, 8-bit) instead of monochrome",
+        default=None,
+        help="Use color camera mode (RGB888, 8-bit) instead of monochrome (default: config file)",
     )
 
     parser.add_argument(
         "--bit-depth",
         type=int,
-        default=10,
+        default=None,
         choices=[8, 10, 16],
         metavar="BITS",
-        help="Bit depth for monochrome mode (8, 10, or 16, default: 10)",
+        help="Bit depth for monochrome mode (8, 10, or 16; default: config file)",
     )
 
     parser.add_argument(
@@ -186,7 +189,21 @@ Examples:
         version="%(prog)s 3.0.0",
     )
 
-    return parser.parse_args()
+    return parser.parse_args(argv)
+
+
+def apply_cli_overrides(config: Config, args: argparse.Namespace) -> Config:
+    """Merge CLI flags over the loaded config; flags that were not given leave it alone."""
+    return Config.from_args(
+        base=config,
+        fullscreen=args.fullscreen,
+        waterfall=args.waterfall,
+        waveshare=args.waveshare,
+        gain=args.gain,
+        width=args.width,
+        monochrome=False if args.color else None,
+        bit_depth=args.bit_depth,
+    )
 
 
 def _parse_source(value: str) -> int | str:
@@ -265,7 +282,6 @@ def main() -> int:
             return 1
 
     # Full imports (needed only when running spectrometer)
-    from .config import Config
     from .spectrometer import Spectrometer
 
     mode_names = {
@@ -280,19 +296,8 @@ def main() -> int:
 
     if args.waveshare:
         print('Waveshare 3.5" display mode (640x480)')
-    if args.fullscreen:
-        print("Fullscreen Spectrometer enabled")
-    if args.waterfall:
-        print("Waterfall display enabled")
     if args.mode == "raman":
         print(f"Raman laser wavelength: {args.laser} nm")
-
-    # Monochrome is default, --color disables it
-    monochrome = not args.color
-    if monochrome:
-        print(f"Monochrome camera mode ({args.bit_depth}-bit)")
-    else:
-        print("Color camera mode (RGB888, 8-bit)")
 
     config, config_loaded = load_config(config_path)
     if config_loaded:
@@ -301,16 +306,15 @@ def main() -> int:
         else:
             print(f"Config: {config_loaded} (not found — defaults; saves will create this file)")
     # Apply CLI overrides (takes precedence over file)
-    config = Config.from_args(
-        base=config,
-        fullscreen=args.fullscreen,
-        waterfall=args.waterfall,
-        waveshare=args.waveshare,
-        gain=args.gain,
-        width=args.width,
-        monochrome=monochrome,
-        bit_depth=args.bit_depth,
-    )
+    config = apply_cli_overrides(config, args)
+    if config.display.fullscreen:
+        print("Fullscreen Spectrometer enabled")
+    if config.waterfall.enabled:
+        print("Waterfall display enabled")
+    if config.camera.monochrome:
+        print(f"Monochrome camera mode ({config.camera.bit_depth}-bit)")
+    else:
+        print("Color camera mode (RGB888, 8-bit)")
 
     if args.window is not None:
         ww, wh = args.window

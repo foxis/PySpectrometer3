@@ -586,31 +586,35 @@ class Config:
     def from_args(
         cls,
         base: "Config | None" = None,
-        fullscreen: bool = False,
-        waterfall: bool = False,
+        fullscreen: bool | None = None,
+        waterfall: bool | None = None,
         waveshare: bool = False,
         gain: float | None = None,
         width: int | None = None,
-        monochrome: bool = False,
-        bit_depth: int = 10,
+        monochrome: bool | None = None,
+        bit_depth: int | None = None,
     ) -> "Config":
         """Create or merge configuration from command-line arguments.
 
+        Only values that are not None override *base* (the config file), so a
+        plain start keeps the file's camera size, bit depth and display flags.
         Height is derived from width: 640->400, 1280->720 (OV9281 modes).
         """
         config = base if base is not None else cls()
 
-        config.display.fullscreen = fullscreen
-        config.waterfall.enabled = waterfall
-
+        if fullscreen is not None:
+            config.display.fullscreen = fullscreen
+        if waterfall is not None:
+            config.waterfall.enabled = waterfall
         if gain is not None:
             config.camera.gain = gain
         if width is not None:
             config.camera.frame_width = width
             config.camera.frame_height = 400 if width == 640 else 720
-
-        config.camera.monochrome = monochrome
-        config.camera.bit_depth = bit_depth
+        if monochrome is not None:
+            config.camera.monochrome = monochrome
+        if bit_depth is not None:
+            config.camera.bit_depth = bit_depth
 
         if waveshare:
             config.apply_waveshare_preset()
