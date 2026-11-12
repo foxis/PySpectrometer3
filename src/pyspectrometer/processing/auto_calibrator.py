@@ -382,7 +382,9 @@ def _recentre_at_measured_resolution(
     prediction. A measured peak with no other significant peak within ``BLEND_NM`` may be
     such a blend: it is placed on the reference broadened to the instrument's line width
     (median over matched peaks of √(FWHM_measured² − FWHM_reference²)). A peak whose
-    neighbour line shows separately is resolved and stays on the unbroadened reference.
+    neighbour line shows separately is resolved, but still pulled toward its neighbour when
+    the two overlap: it is placed on the reference broadened until its two maxima sit as far
+    apart as the measured ones (maxima positions survive gamma, measured widths don't).
     Either way it takes the reference maximum within ``BLEND_NM`` that is nearest to where
     the *other* points put it (leave-one-out fit). Isolated lines stay put; dips are left
     as matched.
@@ -392,7 +394,7 @@ def _recentre_at_measured_resolution(
     axis, _ = fit_dispersion(px, wl, n_pixels, "poly2")
     slope = np.gradient(axis)
     step = float(ref_grid[1] - ref_grid[0])
-    peaks: list[tuple[int, int, bool]] = []  # (point index, reference index, resolved)
+    peaks: list[tuple[int, int, float | None]] = []  # (point index, reference index, neighbour px)
     extra: list[float] = []
     for idx, (p, w) in enumerate(points):
         i_m = int(round(p))
@@ -406,28 +408,68 @@ def _recentre_at_measured_resolution(
         extra.append(np.sqrt(max(fwhm_meas**2 - fwhm_ref**2, 0.0)) / 2.3548)
         reach = int(np.ceil(BLEND_NM / max(abs(float(slope[i_m])), 1e-9)))
         lo, hi = max(1, i_m - reach), min(n_pixels - 2, i_m + reach)
-        resolved = any(
-            k != i_m
+        neighbours = [
+            k
+            for k in range(lo, hi + 1)
+            if k != i_m
             and measured[k] >= measured[k - 1]
             and measured[k] >= measured[k + 1]
             and _prominence(measured, k, False) >= MIN_FEATURE_SNR * noise
-            for k in range(lo, hi + 1)
-        )
-        peaks.append((idx, j_r, resolved))
+        ]
+        neighbour = max(neighbours, key=lambda k: measured[k], default=None)
+        peaks.append((idx, j_r, None if neighbour is None else refine_index(measured, neighbour)))
     if not peaks:
         return points
     sigma = float(np.median(extra)) / step
     broad = smooth_with_noise(ref_spd, sigma)[0] if sigma >= 0.5 else ref_spd
     half = int(round(BLEND_NM / step))
     out = list(points)
-    for idx, j_r, resolved in peaks:
+    grid = np.arange(n_pixels, dtype=np.float64)
+    for idx, j_r, neighbour in peaks:
         others = np.arange(len(points)) != idx
         deg = min(2, int(np.count_nonzero(others)) - 1)
         predicted = float(np.polyval(np.polyfit(px[others], wl[others], deg), px[idx]))
         lo, hi = max(1, j_r - half), min(ref_grid.size - 2, j_r + half)
-        ref = ref_spd if resolved else broad
-        maxima = [k for k in range(lo, hi + 1) if ref[k] >= ref[k - 1] and ref[k] >= ref[k + 1]]
-        if maxima:
-            lam = [ref_grid[0] + step * refine_index(ref, k) for k in maxima]
+        if neighbour is None:
+            lam = _maxima_wl(broad, lo, hi, ref_grid)
+        else:
+            apparent = abs(float(np.interp(neighbour, grid, axis) - np.interp(px[idx], grid, axis)))
+            lam = _maxima_at_separation(ref_spd, lo, hi, ref_grid, apparent)
+        if lam:
             out[idx] = (float(px[idx]), float(min(lam, key=lambda v: abs(v - predicted))))
     return out
+
+
+def _maxima_wl(spd: np.ndarray, lo: int, hi: int, ref_grid: np.ndarray) -> list[float]:
+    """Sub-sample wavelengths of the local maxima of *spd* at indices lo..hi."""
+    step = float(ref_grid[1] - ref_grid[0])
+    return [
+        float(ref_grid[0] + step * refine_index(spd, k))
+        for k in range(lo, hi + 1)
+        if spd[k] >= spd[k - 1] and spd[k] >= spd[k + 1]
+    ]
+
+
+def _maxima_at_separation(
+    ref_spd: np.ndarray, lo: int, hi: int, ref_grid: np.ndarray, apparent_nm: float
+) -> list[float]:
+    """Maxima in lo..hi of *ref_spd* broadened until its two strongest maxima there are
+    *apparent_nm* apart (the measured separation of a resolved, overlapping pair)."""
+    step = float(ref_grid[1] - ref_grid[0])
+    pad = int(np.ceil(4 * BLEND_NM / step)) + 1
+    a, b = max(0, lo - pad), min(ref_spd.size, hi + pad + 1)
+    segment = ref_spd[a:b]
+    best: list[float] = _maxima_wl(ref_spd, lo, hi, ref_grid)
+    best_gap = np.inf
+    for sigma_nm in np.arange(0.0, BLEND_NM, 0.05):
+        s = sigma_nm / step
+        local = smooth_with_noise(segment, s)[0] if s >= 0.5 else segment
+        idx = [k for k in range(lo - a, hi - a + 1) if 0 < k < local.size - 1 and local[k] >= local[k - 1] and local[k] >= local[k + 1]]
+        if len(idx) < 2:
+            break
+        top = sorted(idx, key=lambda k: -local[k])[:2]
+        lam = [float(ref_grid[0] + step * (a + refine_index(local, k))) for k in top]
+        gap = abs(abs(lam[0] - lam[1]) - apparent_nm)
+        if gap < best_gap:
+            best, best_gap = lam, gap
+    return best

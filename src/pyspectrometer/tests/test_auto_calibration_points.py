@@ -196,3 +196,34 @@ def test_auto_cal_refuses_rather_than_return_an_axis_off_by_a_nanometre(
         points = calibrate(clean + rng.normal(0.0, noise, clean.size), ref_wl, get_reference_spectrum(source, ref_wl))
         if points:
             assert _axis_error_nm(points, truth) <= 1.0
+
+
+def _hg_through_instrument(truth_wl: np.ndarray, extra_fwhm_nm: float, *, gamma: bool) -> np.ndarray:
+    """Hg lines (reference FWHM 1.5 nm) further broadened by the instrument, through the axis."""
+    fine = np.linspace(300.0, 800.0, 20001)
+    spd = get_reference_spectrum(ReferenceSource.HG, fine)
+    if extra_fwhm_nm > 0:
+        sigma = extra_fwhm_nm / 2.3548 / (fine[1] - fine[0])
+        x = np.arange(-int(4 * sigma) - 1, int(4 * sigma) + 2)
+        kernel = np.exp(-0.5 * (x / sigma) ** 2)
+        spd = np.convolve(spd, kernel / kernel.sum(), mode="same")
+    m = np.interp(truth_wl, fine, spd)
+    m = m / m.max()
+    return np.power(np.maximum(m, 1e-10), 1.0 / 2.2) if gamma else m
+
+
+@pytest.mark.parametrize("gamma", [False, True], ids=["linear", "gamma"])
+@pytest.mark.parametrize("extra_fwhm_nm", [0.0, 1.0, 1.5, 2.0, 3.0])
+@pytest.mark.parametrize("n_pixels", [640, 1280])
+def test_hg_577_579_point_sits_where_the_measured_peak_is(n_pixels: int, extra_fwhm_nm: float, gamma: bool) -> None:
+    """Resolved, partly resolved or merged, the 577/579 doublet's point must carry the
+    wavelength of the measured maximum. Partly resolved, it is neither line: it sat 0.5 nm off."""
+    x = np.arange(n_pixels, dtype=np.float64)
+    truth = 380.0 + 370.0 / (n_pixels - 1) * x + 4.0 * (x / n_pixels) ** 2
+    measured = _hg_through_instrument(truth, extra_fwhm_nm, gamma=gamma)
+    ref_wl = np.linspace(300.0, 780.0, 961)
+    points = calibrate(measured, ref_wl, get_reference_spectrum(ReferenceSource.HG, ref_wl))
+    doublet = [(p, w) for p, w in points if 575.0 < w < 581.0]
+    assert doublet, "no 577/579 point"
+    for p, w in doublet:
+        assert abs(w - float(np.interp(p, x, truth))) <= 0.15, (p, w)
