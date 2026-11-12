@@ -198,6 +198,28 @@ def test_auto_cal_refuses_rather_than_return_an_axis_off_by_a_nanometre(
             assert _axis_error_nm(points, truth) <= 1.0
 
 
+def test_a_matched_line_off_the_smooth_axis_is_refused() -> None:
+    """One mismatched line 1.5 nm off an otherwise right axis must refuse, not bend the fit."""
+    from ..processing.auto_calibrator import _assess_axis
+
+    truth = _true_wavelength(np.arange(N_PIXELS, dtype=np.float64))
+    measured = _measured_through_dispersion(ReferenceSource.FL12)
+    ref_grid = np.linspace(300.0, 780.0, 1921)
+    ref_spd = get_reference_spectrum(ReferenceSource.FL12, ref_grid)
+    px = np.array([70.0, 160.0, 330.0, 480.0, 560.0, 640.0, 760.0, 880.0, 1000.0, 1150.0])
+    wl = np.interp(px, np.arange(N_PIXELS, dtype=np.float64), truth)
+    no_dips = np.zeros(px.size, dtype=bool)
+
+    def problem(wavelengths: np.ndarray) -> str | None:
+        points = list(zip(px.tolist(), wavelengths.tolist()))
+        return _assess_axis(points, N_PIXELS, px, no_dips, wavelengths, no_dips, measured, ref_grid, ref_spd)[0]
+
+    assert problem(wl) is None
+    off = wl.copy()
+    off[4] += 1.5
+    assert "nm off the smooth axis" in (problem(off) or "")
+
+
 def _hg_through_instrument(truth_wl: np.ndarray, extra_fwhm_nm: float, *, gamma: bool) -> np.ndarray:
     """Hg lines (reference FWHM 1.5 nm) further broadened by the instrument, through the axis."""
     fine = np.linspace(300.0, 800.0, 20001)

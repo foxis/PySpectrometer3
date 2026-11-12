@@ -31,6 +31,10 @@ from .calibration.hough_matching import (
 SMOOTH_SIGMA_PX = 1.5
 # Visible span a full sensor row typically covers; nominal nm/px = span / width, so the
 # reference is smoothed alike at 1280 px (~0.29 nm/px) and 640 px (~0.58 nm/px).
+# Defence in depth: no synthetic case depends on it (`_scratch/spectrometer/SPEC-5/
+# probe_nominal.py`: a fixed 0.3 nm/px gives the same worst axis error within 0.02 nm at
+# 480-1280 px). Synthetic-tuned, NOT rig-verified: check against the span of a real
+# Hg/FL12 capture.
 NOMINAL_SPAN_NM = 370.0
 MIN_FEATURE_SNR = 8.0
 MIN_FEATURES = 4
