@@ -41,7 +41,8 @@ MIN_FEATURES = 4
 # Positional gate: noise / peak curvature estimates how far noise can move a feature's
 # centre; features less certain than this (px) are not used. Features with a FWHM over
 # BAND_WIDTH_RATIO x the median FWHM are bands, whose centre the sensor response and
-# gamma shift; they are not used either.
+# gamma shift; they are not used either. Both synthetic-tuned (SPEC-5 B4/B5 probes), NOT
+# rig-verified: check that a real Hg/FL12 capture keeps its lines through both gates.
 MAX_POSITION_SIGMA_PX = 0.8
 BAND_WIDTH_RATIO = 3.0
 
@@ -96,9 +97,12 @@ MIN_SHAPE_CORRELATION = 0.5
 EXPLAIN_TOL_NM = 2.0
 _STRONGEST_FEATURES = 8
 # Search half-window (nm) when re-centring a matched line on the broadened reference.
+# Also caps the broadening searched for a partly resolved pair. Synthetic-tuned, NOT
+# rig-verified: check the Hg 577/579 point of a real capture.
 BLEND_NM = 3.0
 # Matched lines may scatter at most this far (nm) about a smooth axis (degree 2, or 3 with
 # six or more lines); beyond it a line is mismatched and the axis is refused.
+# Synthetic-tuned, NOT rig-verified: check the residuals of a real Hg/FL12 calibration.
 MAX_POINT_RESIDUAL_NM = 1.0
 # Coarse axis search (_candidate_axes): strongest features paired, plausible linear axes
 # (nm/px, nm at pixel 0), score tolerance and how many distinct axes are refined.
