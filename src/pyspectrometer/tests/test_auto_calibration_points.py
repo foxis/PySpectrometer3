@@ -220,6 +220,57 @@ def test_a_matched_line_off_the_smooth_axis_is_refused() -> None:
     assert "nm off the smooth axis" in (problem(off) or "")
 
 
+def test_matched_lines_must_span_the_calibration_minimum() -> None:
+    """Points the app's calibration would reject (< 100 nm) are refused at matching time, so a
+    narrow wrong match can't win over a refusal; 110 nm passes this check."""
+    from ..processing.auto_calibrator import _assess_axis
+
+    measured = _measured_through_dispersion(ReferenceSource.FL12)
+    ref_grid = np.linspace(300.0, 780.0, 1921)
+    ref_spd = get_reference_spectrum(ReferenceSource.FL12, ref_grid)
+    px = np.array([100.0, 350.0, 600.0, 850.0, 1100.0])
+    no_dips = np.zeros(px.size, dtype=bool)
+
+    def problem(nm_per_px: float) -> str:
+        wl = 450.0 + nm_per_px * px
+        points = list(zip(px.tolist(), wl.tolist()))
+        return _assess_axis(points, N_PIXELS, px, no_dips, wl, no_dips, measured, ref_grid, ref_spd)[0] or ""
+
+    assert "matched lines span only 90 nm" in problem(0.09)
+    assert "matched lines span only" not in problem(0.11)
+
+
+@pytest.mark.parametrize("response_and_gamma", [False, True], ids=["flat", "response+gamma"])
+@pytest.mark.parametrize(("n_pixels", "nm_per_px"), [(1280, 0.60), (800, 0.95)])
+def test_auto_cal_handles_a_wide_axis(n_pixels: int, nm_per_px: float, response_and_gamma: bool) -> None:
+    """A wide-band rig (330 nm upward, 0.6-0.95 nm/px, ~760 nm across the row) must calibrate or
+    refuse; never return points the app's calibration would then reject or misplace."""
+    x = np.arange(n_pixels, dtype=np.float64)
+    truth = 330.0 + nm_per_px * x
+    measured = _seen_by_sensor(ReferenceSource.FL12, truth, response=response_and_gamma, gamma=response_and_gamma)
+    ref_wl = np.linspace(300.0, 780.0, 961)
+    points = calibrate(measured, ref_wl, get_reference_spectrum(ReferenceSource.FL12, ref_wl))
+    if points:
+        assert max(w for _, w in points) - min(w for _, w in points) >= 100.0
+        assert _axis_error_nm(points, truth) <= 1.0
+
+
+@pytest.mark.parametrize("n_pixels", [480, 800])
+@pytest.mark.parametrize("source", [ReferenceSource.HG, ReferenceSource.FL12])
+def test_auto_cal_never_returns_a_wrong_axis_on_a_coarse_sensor_row(source: ReferenceSource, n_pixels: int) -> None:
+    """480 or 800 px across the visible range (0.46-0.77 nm/px) through response and gamma:
+    refuse or be right. At 480 px an FL12 capture once came back as 584-614 nm over a
+    405-610 nm row."""
+    rng = np.random.default_rng(1)
+    ref_wl = np.linspace(300.0, 780.0, 961)
+    for _ in range(5):
+        truth = _random_cubic_axis(n_pixels, rng)
+        measured = _seen_by_sensor(source, truth, response=True, gamma=True)
+        points = calibrate(measured, ref_wl, get_reference_spectrum(source, ref_wl))
+        if points:
+            assert _axis_error_nm(points, truth) <= 1.0
+
+
 def _hg_through_instrument(truth_wl: np.ndarray, extra_fwhm_nm: float, *, gamma: bool) -> np.ndarray:
     """Hg lines (reference FWHM 1.5 nm) further broadened by the instrument, through the axis."""
     fine = np.linspace(300.0, 800.0, 20001)

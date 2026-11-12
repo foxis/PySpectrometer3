@@ -429,7 +429,8 @@ class Calibration:
 
 
 _MIN_CAL_POINTS = 4
-_MIN_CAL_RANGE_NM = 100.0
+# Narrowest wavelength range a calibration may span; auto-calibration refuses below it too.
+MIN_CAL_RANGE_NM = 100.0
 
 
 def _validate_cal_points(pixels: list[float], wavelengths: list[float]) -> str | None:
@@ -439,8 +440,8 @@ def _validate_cal_points(pixels: list[float], wavelengths: list[float]) -> str |
     if len(pixels) != len(wavelengths):
         return "Pixel and wavelength arrays must have same length!"
     wl_range = max(wavelengths) - min(wavelengths)
-    if wl_range < _MIN_CAL_RANGE_NM:
-        return f"Calibration range too narrow: {wl_range:.1f} nm (need {_MIN_CAL_RANGE_NM:.0f}+ nm)."
+    if wl_range < MIN_CAL_RANGE_NM:
+        return f"Calibration range too narrow: {wl_range:.1f} nm (need {MIN_CAL_RANGE_NM:.0f}+ nm)."
     return None
 
 

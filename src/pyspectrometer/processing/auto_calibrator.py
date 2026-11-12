@@ -15,6 +15,7 @@ from __future__ import annotations
 import numpy as np
 from scipy.signal import peak_prominences, peak_widths
 
+from ..core.calibration import MIN_CAL_RANGE_NM
 from ..data.reference_spectra import REFERENCE_WL_MAX, REFERENCE_WL_MIN
 from .calibration import calibrate_spectrum_anchors, extract
 from .calibration.dispersion import fit_dispersion
@@ -106,6 +107,8 @@ BLEND_NM = 3.0
 MAX_POINT_RESIDUAL_NM = 1.0
 # Coarse axis search (_candidate_axes): strongest features paired, plausible linear axes
 # (nm/px, nm at pixel 0), score tolerance and how many distinct axes are refined.
+# Candidate axes outside 0.1-1.0 nm/px, or with nm at pixel 0 outside 150-600, are not
+# searched (the anchor search, calibrate_spectrum_anchors, has its own range).
 _CANDIDATE_TOP_MEASURED = 12
 _CANDIDATE_TOP_REFERENCE = 15
 _SLOPE_RANGE = (0.1, 1.0)
@@ -145,6 +148,9 @@ def _assess_axis(
     span = float(px.max() - px.min()) / max(n_pixels - 1, 1)
     if span < MIN_SPAN_FRACTION:
         return f"matched lines cover only {100 * span:.0f} % of the sensor", -1.0
+    wl_range = float(wl.max() - wl.min())
+    if wl_range < MIN_CAL_RANGE_NM:
+        return f"matched lines span only {wl_range:.0f} nm (need {MIN_CAL_RANGE_NM:.0f}+ nm)", -1.0
     axis, method = fit_dispersion(px, wl, n_pixels, "poly2")
     if method != "poly2":
         return "matched lines are not consistent with a smooth wavelength axis", -1.0
