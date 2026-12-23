@@ -298,6 +298,7 @@ Run `make setup-partitions` first (creates `/home`), then `make setup-safe-shutd
 
 - [Waveshare 3.5" DPI LCD Wiki](https://www.waveshare.com/wiki/3.5inch_DPI_LCD) — Full setup, rotation, touch calibration
 - [Portable Spectrometer Build](https://itohi.com/colorimetry/portable-vis-spectrometer/) — Hardware design, prism vs grating, OV9281
+- [DIY Diffraction Grating Spectrometer, Not a Prism](https://itohi.com/colorimetry/mini-spectrometer-grating/) — A 3D-printed holder for a jewel spectroscope, and why its optics are a grating, not a prism
 
 ---
 
