@@ -1,6 +1,6 @@
 # PySpectrometer3: architecture
 
-Static analysis at `845c232` (2026-05-24), branch `main`. Nothing was built, installed or run. Paths are relative to the repo root. `[INFERENCE]` marks anything I did not read directly in code. Helper scripts (stdlib `ast` only): `/Users/andrius/projects-mb/_scratch/spectrometer/ArchAnalyst/{imports,excepts}.py`.
+Static analysis at `845c232` (2026-05-24), branch `main`. Nothing was built, installed or run. Paths are relative to the repo root. `[INFERENCE]` marks anything I did not read directly in code. Helper scripts (stdlib `ast` only): `imports.py` and `excepts.py`, kept in a local working folder and not in this repo.
 
 Other docs go deeper on these topics: [calibration.md](calibration.md), [capture-and-modes.md](capture-and-modes.md), [opencv-usage.md](opencv-usage.md).
 

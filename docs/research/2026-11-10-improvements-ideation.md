@@ -1,6 +1,6 @@
 # Spectrometer improvements: ideation (measurement chain, calibration, modes, use cases, pure-Go port, optics)
 
-Brief: `~/projects-mb/_docs/roster/tasks/SPEC-2-ideation.md` (objective O-008). Input: the SPEC-1 analysis in [`docs/analysis/`](../analysis/README.md), especially the 48 ranked items in [`improvements.md`](../analysis/improvements.md), cited below as `#n`. This note doesn't repeat the analysis. It decides **how** each area should work, gives options with trade-offs, recommends one per section, and lists decisions for Leader and the owner.
+Brief: a local working note, SPEC-2 (objective O-008). Input: the SPEC-1 analysis in [`docs/analysis/`](../analysis/README.md), especially the 48 ranked items in [`improvements.md`](../analysis/improvements.md), cited below as `#n`. This note doesn't repeat the analysis. It decides **how** each area should work, gives options with trade-offs, recommends one per section, and lists decisions for Leader and the owner.
 
 **Status:** recommendations. Nothing was built or run, and no installs were done.
 
@@ -246,7 +246,7 @@ A fit that fails can't be saved over a passing one without an explicit override,
 | **Reuse** | CR30 driver, readers/writers, config loader, `types/spectrometer` proto | yes, per #35; drop the gocv code, the contour detector, the Catmull-Rom calibration and the misaligned SG filter |
 | **Concurrency** | one producer goroutine tagging each frame with its actual E/G; consumers per mode; redraw on new frames only (#36) | yes |
 | **Mac rig** | raw Gray16 frames or extracted spectra over TCP + a control channel (#34) | the same binary in "remote camera" mode later |
-| **Tests** | **golden raw frames** recorded once from the rig (dark, white, Hg CFL, neon, halogen, an ND filter, a colour patch) with the expected outputs computed by the fixed Python app (after tier-1 fixes) and checked by hand; Go must match within tolerance (wavelengths ±0.05 nm, T ±0.1 %) | yes; small fixtures committed with the Go module (they are test assets, not evidence), larger captures under `~/projects-mb/_data/spectrometer/` |
+| **Tests** | **golden raw frames** recorded once from the rig (dark, white, Hg CFL, neon, halogen, an ND filter, a colour patch) with the expected outputs computed by the fixed Python app (after tier-1 fixes) and checked by hand; Go must match within tolerance (wavelengths ±0.05 nm, T ±0.1 %) | yes; small fixtures committed with the Go module (they are test assets, not evidence), larger captures in a local data folder |
 
 ## 7. Optics: TOSLINK vs glass fibre, slit and grating, the box
 

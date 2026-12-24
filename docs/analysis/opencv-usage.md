@@ -1,13 +1,13 @@
 # OpenCV and heavy-dependency usage → pure-Go port shape
 
-Static analysis of PySpectrometer3 at `845c232`, plus the gocv-based Go attempt in `EasyRobot/`. Nothing was built, installed or run. Paths without a prefix are relative to the PySpectrometer3 repo root. `EasyRobot/...` paths are relative to `/Users/andrius/projects-mb/`. `~/go/pkg/mod/...` means the local, offline Go module cache, which was read but not fetched. `[INFERENCE]` marks anything not read in code. Library names marked `[INFERENCE: unverified, no network]` are suggestions only and have not been checked.
+Static analysis of PySpectrometer3 at `845c232`, plus the gocv-based Go attempt in `EasyRobot/`. Nothing was built, installed or run. Paths without a prefix are relative to the PySpectrometer3 repo root. `EasyRobot/...` paths are relative to the root of the [EasyRobot](https://github.com/itohio/EasyRobot) repository. `~/go/pkg/mod/...` means the local, offline Go module cache, which was read but not fetched. `[INFERENCE]` marks anything not read in code. Library names marked `[INFERENCE: unverified, no network]` are suggestions only and have not been checked.
 
 ## 1. Method and script output
 
 | item | value |
 |---|---|
-| attribute/import inventory (all tracked deps) | `/Users/andrius/projects-mb/_scratch/spectrometer/OpenCVAnalyst/inventory.py` → `src.tsv` (src/), `other.tsv` (scripts/, experiments/, raman/) |
-| `cv2` call-site inventory (`ast.Call` on `cv2.<fn>`, constants listed separately) | `/Users/andrius/projects-mb/_scratch/spectrometer/OpenCVAnalyst/cv2_calls.py` → `cv2_src.txt`, `cv2_other.txt` |
+| attribute/import inventory (all tracked deps) | `inventory.py` (a local working script) → `src.tsv` (src/), `other.tsv` (scripts/, experiments/, raman/) |
+| `cv2` call-site inventory (`ast.Call` on `cv2.<fn>`, constants listed separately) | `cv2_calls.py` (a local working script) → `cv2_src.txt`, `cv2_other.txt` |
 | numpy counts excluding `src/pyspectrometer/tests/` | `numpy_nontest.txt` (same dir) |
 | EasyRobot gocv symbol counts | `easyrobot_gocv.tsv` (same dir) |
 | **src/ result** | **261 `cv2` calls, 30 distinct functions**, 183 constant references (39 distinct), 23 files import `cv2` |

@@ -1,6 +1,6 @@
 # Prior art: the EasyRobot Go spectrometer attempt
 
-Scope: a read-only static review of `EasyRobot/cmd/spectrometer` and the pure-Go helpers it uses, written to inform a pure-Go (no OpenCV/gocv) port of PySpectrometer3 to a Raspberry Pi Zero 2 W. Nothing was built or run. Paths prefixed `EasyRobot/` are relative to `/Users/andrius/projects-mb/EasyRobot`. Unprefixed paths are relative to the PySpectrometer3 repo root. `[INFERENCE]` marks claims I did not read directly in code.
+Scope: a read-only static review of `EasyRobot/cmd/spectrometer` and the pure-Go helpers it uses, written to inform a pure-Go (no OpenCV/gocv) port of PySpectrometer3 to a Raspberry Pi Zero 2 W. Nothing was built or run. Paths prefixed `EasyRobot/` are relative to the root of the [EasyRobot](https://github.com/itohio/EasyRobot) repository. Unprefixed paths are relative to the PySpectrometer3 repo root. `[INFERENCE]` marks claims I did not read directly in code.
 
 ## 1. Timeline (local git)
 

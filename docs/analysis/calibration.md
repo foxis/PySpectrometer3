@@ -1,6 +1,6 @@
 # Calibration analysis — PySpectrometer3 (HEAD `845c232`)
 
-Scope: wavelength calibration, spectral-response (sensitivity / "CRR") calibration, dark/white references, auto exposure/gain as it affects reference validity, tests, and a numerical correctness review. Static reading only. I didn't run the app or its tests. Three stdlib-only replay scripts check the fit model numerically: `/Users/andrius/projects-mb/_scratch/spectrometer/CalAnalyst/{cauchy_vs_linear,production_like,manual_hg}.py`. Their numbers are tagged **[SIM]**. They replay the production arithmetic on ideal data; they are not measurements.
+Scope: wavelength calibration, spectral-response (sensitivity / "CRR") calibration, dark/white references, auto exposure/gain as it affects reference validity, tests, and a numerical correctness review. Static reading only. I didn't run the app or its tests. Three stdlib-only replay scripts check the fit model numerically: `cauchy_vs_linear.py`, `production_like.py` and `manual_hg.py`, kept in a local working folder and not in this repo. Their numbers are tagged **[SIM]**. They replay the production arithmetic on ideal data; they are not measurements.
 
 Paths are relative to the repo root. `[INFERENCE]` marks claims I reasoned out but didn't read directly in code.
 
